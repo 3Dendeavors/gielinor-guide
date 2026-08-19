@@ -22,6 +22,10 @@ public class SessionGroundingStateTest
         assertSame(recipe, state.forFollowUp("where does each one come from?", false));
         assertSame(recipe, state.forFollowUp("which should i work on first?", false));
         assertSame(recipe, state.forFollowUp("what should i do next?", false));
+        assertSame(recipe, state.forFollowUp(
+            "which skill should i work on first for that?", false));
+        assertNull(state.forFollowUp(
+            "what should i do first to get ready for mm2?", false));
         assertNull(state.forFollowUp("how do i get a dragon scimitar?", false));
         assertNull(state.forFollowUp("how should i level firemaking?", false));
     }

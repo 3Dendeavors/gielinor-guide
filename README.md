@@ -8,8 +8,8 @@ This plugin is under local development and is **not RuneLite Plugin Hub approved
 
 - Conversation history, multiline input, loading state, clear action, sources, and readable errors.
 - OSRS Wiki grounding with bounded expansion for recipes, charging, item uses, comparisons, quests, Achievement Diaries, and Slayer tasks. Topic and page-title checks reject unrelated search results before they can ground an answer.
-- Verified map destinations and optional Shortest Path integration, including Wiki-verified interior Slayer-task targets when the task guide supplies them; model-generated coordinates are never trusted.
-- Quest walkthrough handoff that starts installed Quest Helper and Shortest Path plugins when appropriate. Quest Helper remains authoritative for live steps and must be selected by the player because it exposes no supported command for cross-plugin quest selection.
+- Verified map destinations and optional Shortest Path integration, including Wiki-verified interior Slayer-task targets that are reapplied after cave or dungeon map transitions; model-generated coordinates are never trusted.
+- Quest and Achievement Diary preparation compares verified blockers with the account, loads training evidence for missing skills, and defers the exact Quest Helper handoff until the player is ready. Quest Helper and Shortest Path then own live completion, steps, highlights, and routes; the player must make the final helper selection because Quest Helper exposes no supported cross-plugin selection command.
 - Read-only local checks for selected travel and quest-readiness questions.
 - Optional context for location, skills, completed quests, inventory, equipment, bank, and the active Slayer assignment.
 - Asynchronous Wiki and OpenAI requests that do not block RuneLite's client thread.
@@ -78,6 +78,8 @@ Only locally reviewed or independently Wiki-verified destinations can produce tr
 The plugin does not click, move, equip items, fight, switch prayers, or interact with menus. Recommendations remain informational.
 
 ## Development
+
+Development changes should address recurring failures at the shared query, evidence, context, or routing boundary instead of accumulating prompt-specific patches. Add a narrow reviewed fallback only when the underlying game fact is stable, sourced, and cannot be represented reliably by the generic pipeline. Preserve already-covered behavior and validate the shared path with regression tests.
 
 - `gradlew.bat check` compiles, runs unit tests, and scans publishable files for likely API keys.
 - `gradlew.bat tasks --group verification` lists the optional read-only live Wiki checks; they never call OpenAI.

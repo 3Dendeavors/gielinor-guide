@@ -168,12 +168,13 @@ public final class WikiQueryPlanner
     {
         String normalized = normalize(question);
         return normalized.matches(".*\\b(?:those|them|these)\\b.*") ||
+            normalized.matches(".*\\bfor (?:that|this)$") ||
             normalized.matches(".*\\b(?:this|next|remaining) (?:achievement )?(?:diary )?tasks?\\b.*") ||
             normalized.matches(".*\\b(?:those|these) (?:pieces|items|components|ingredients)\\b.*") ||
             normalized.matches(".*\\b(?:each|every) (?:piece|item|component|ingredient|one)\\b.*") ||
             normalized.matches("^(?:and )?(?:what|where|how|which|why)\\b.*\\b(?:it|that one)\\b.*") ||
-            normalized.matches("^(?:and )?which\\b.*\\bshould i\\b.*\\b(?:first|next)\\b.*") ||
-            normalized.matches("^(?:and )?what should i (?:do|work on) (?:first|next)\\b.*");
+            normalized.matches("^(?:and )?which\\b.*\\bshould i\\b.*\\b(?:first|next)$") ||
+            normalized.matches("^(?:and )?what should i (?:do|work on) (?:first|next)$");
     }
 
     static boolean isPurposeQuestion(String question)
@@ -207,6 +208,22 @@ public final class WikiQueryPlanner
         String normalized = normalize(question);
         return normalized.matches(".*\\b(?:quest|requirements?|reqs?|skills?|stats?|levels?)\\b.*") &&
             normalized.matches(".*\\b(?:need|require|requirements?|reqs?|skills?|stats?|levels?|ready|start|complete|finish)\\b.*");
+    }
+
+    static boolean isQuestReadinessQuestion(String question, String plannedQuery)
+    {
+        if (!WikiPageCatalog.isQuestPage(plannedQuery))
+        {
+            return false;
+        }
+        String normalized = normalize(question);
+        boolean readinessLanguage = normalized.matches(
+            ".*\\b(?:ready|prepare|preparing|preparation|requirements?|reqs?|need|missing|" +
+                "before|first|work on|train|training)\\b.*");
+        boolean broadGuidance = normalized.matches(
+            ".*\\bwhat should i do (?:for|about|with)\\b.*");
+        return (readinessLanguage || broadGuidance) &&
+            !isQuestWalkthroughQuestion(question, plannedQuery);
     }
 
     static boolean isQuestWalkthroughQuestion(String question, String plannedQuery)
@@ -302,12 +319,36 @@ public final class WikiQueryPlanner
         return isTrainingQuestion(normalize(question));
     }
 
+    static boolean isAccessQuestion(String question)
+    {
+        String normalized = normalize(question);
+        return normalized.matches(".*\\b(?:get to|go to|reach|enter|entrance|access|" +
+            "shortcut|shortcuts|unlock|unlocked|grapple)\\b.*");
+    }
+
+    static boolean isContextualSubjectFollowUp(String question)
+    {
+        String normalized = normalize(question);
+        return normalized.matches(".*\\b(?:this|that|these|those)\\s+(?:[a-z0-9]+\\s+){0,3}" +
+            "(?:shortcut|shortcuts|item|items|quest|quests|route|routes|option|options|" +
+            "method|methods|teleport|teleports|spell|spells|prayer|prayers|weapon|weapons|" +
+            "armour|armor|gear|boss|monster|location|requirement|skill)\\b.*");
+    }
+
     static boolean needsSemanticPlanning(String question, String plannedQuery)
     {
-        if (question == null || question.trim().split("\\s+").length < 3 ||
-            isAcquisitionQuestion(question) || isPurposeQuestion(question) ||
+        if (question == null || question.trim().split("\\s+").length < 3)
+        {
+            return false;
+        }
+        if (isContextualSubjectFollowUp(question))
+        {
+            return true;
+        }
+        if (isAcquisitionQuestion(question) || isPurposeQuestion(question) ||
             isChargingQuestion(question) ||
             isComparisonQuestion(question) || isQuestRequirementQuestion(question) ||
+            isQuestReadinessQuestion(question, plannedQuery) ||
             isQuestWalkthroughQuestion(question, plannedQuery) ||
             isAchievementDiaryQuestion(question, plannedQuery) ||
             isSkillTrainingQuestion(question) || isSlayerProgressionQuery(plannedQuery) ||
@@ -344,6 +385,28 @@ public final class WikiQueryPlanner
                 !word.matches("guide|guides|strategy|strategies|training|quest|quests|" +
                     "old|school|runescape|osrs|wiki|page|the|and|for|from|with") &&
                 containsPhrase(normalizedQuestion, word))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean isSemanticQuerySupportedByConversation(String question,
+        List<GuideMessage> history, String query)
+    {
+        if (isSemanticQuerySupportedByQuestion(question, query))
+        {
+            return true;
+        }
+        if (!isContextualSubjectFollowUp(question))
+        {
+            return false;
+        }
+        int start = Math.max(0, history.size() - 6);
+        for (int i = history.size() - 1; i >= start; i--)
+        {
+            if (isSemanticQuerySupportedByQuestion(history.get(i).getText(), query))
             {
                 return true;
             }

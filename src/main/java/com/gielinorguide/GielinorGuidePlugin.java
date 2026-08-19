@@ -78,6 +78,8 @@ public final class GielinorGuidePlugin extends Plugin
         new BarracudaTrialsAdvisor(locationResolver);
     private final SlayerTaskIntentResolver slayerTaskIntentResolver =
         new SlayerTaskIntentResolver();
+    private final FinalObjectiveRouteTracker finalObjectiveRouteTracker =
+        new FinalObjectiveRouteTracker();
     private final Map<String, VerifiedLocation> sessionDestinations = new LinkedHashMap<>();
     private GuideService guideService;
     private WikiDestinationClient wikiDestinationClient;
@@ -88,6 +90,7 @@ public final class GielinorGuidePlugin extends Plugin
     private volatile boolean running;
     private volatile VerifiedLocation lastTravelDestination;
     private volatile String lastAchievementDiaryQuery;
+    private volatile String lastQuestPreparationQuery;
     private int automaticRouteGeneration;
     private volatile boolean awaitingRouteTransport;
 
@@ -151,11 +154,23 @@ public final class GielinorGuidePlugin extends Plugin
     @Subscribe
     public void onGameTick(GameTick event)
     {
+        net.runelite.api.coords.WorldPoint location = client.getLocalPlayer() == null
+            ? null : client.getLocalPlayer().getWorldLocation();
         if (playerContextProvider != null)
         {
             playerContextProvider.updateMagicLevel(client.getRealSkillLevel(Skill.MAGIC));
-            playerContextProvider.updateLocation(client.getLocalPlayer() == null
-                ? null : client.getLocalPlayer().getWorldLocation());
+            playerContextProvider.updateLocation(location);
+        }
+        VerifiedLocation interiorObjective = finalObjectiveRouteTracker.update(location);
+        if (interiorObjective != null)
+        {
+            SwingUtilities.invokeLater(() ->
+            {
+                if (running && panel != null)
+                {
+                    scheduleAutomaticRoute(interiorObjective);
+                }
+            });
         }
     }
 
@@ -236,8 +251,10 @@ public final class GielinorGuidePlugin extends Plugin
             mapMarkerController.clear();
         }
         conversation.clear();
+        finalObjectiveRouteTracker.clear();
         lastTravelDestination = null;
         lastAchievementDiaryQuery = null;
+        lastQuestPreparationQuery = null;
         sessionDestinations.clear();
         SwingUtilities.invokeLater(() ->
         {
@@ -379,19 +396,32 @@ public final class GielinorGuidePlugin extends Plugin
             return;
         }
         String plannedQuery = WikiQueryPlanner.plan(question);
+        boolean referentialFollowUp = WikiQueryPlanner.isReferentialFollowUp(question);
         if (!WikiQueryPlanner.isAchievementDiaryQuery(plannedQuery) &&
             lastAchievementDiaryQuery != null &&
-            WikiQueryPlanner.isReferentialFollowUp(question))
+            referentialFollowUp)
         {
             plannedQuery = lastAchievementDiaryQuery;
+        }
+        else if (!WikiPageCatalog.isQuestPage(plannedQuery) &&
+            lastQuestPreparationQuery != null && referentialFollowUp)
+        {
+            plannedQuery = lastQuestPreparationQuery;
         }
         if (WikiQueryPlanner.isAchievementDiaryQuery(plannedQuery))
         {
             lastAchievementDiaryQuery = plannedQuery;
+            lastQuestPreparationQuery = null;
         }
-        else if (!WikiQueryPlanner.isReferentialFollowUp(question))
+        else if (WikiPageCatalog.isQuestPage(plannedQuery))
+        {
+            lastQuestPreparationQuery = plannedQuery;
+            lastAchievementDiaryQuery = null;
+        }
+        else if (!referentialFollowUp)
         {
             lastAchievementDiaryQuery = null;
+            lastQuestPreparationQuery = null;
         }
         if (WikiQueryPlanner.isAchievementDiaryWalkthroughQuestion(question, plannedQuery))
         {
@@ -399,6 +429,12 @@ public final class GielinorGuidePlugin extends Plugin
                 WikiQueryPlanner.achievementDiaryHelperName(plannedQuery));
             askOpenAi(question, true, Collections.emptyList(), null,
                 integrationContext, plannedQuery, false);
+            return;
+        }
+        if (WikiQueryPlanner.isQuestReadinessQuestion(question, plannedQuery))
+        {
+            askOpenAi(question, true, Collections.emptyList(), null,
+                null, plannedQuery, false);
             return;
         }
         if (WikiQueryPlanner.isQuestWalkthroughQuestion(question, plannedQuery))
@@ -614,6 +650,7 @@ public final class GielinorGuidePlugin extends Plugin
 
     private void applyAutomaticRoute(VerifiedLocation destination)
     {
+        finalObjectiveRouteTracker.arm(destination);
         IntegrationStatus integrations = integrationStatus();
         if (integrations.isShortestPathReady())
         {
@@ -689,8 +726,10 @@ public final class GielinorGuidePlugin extends Plugin
         }
         conversation.clear();
         automaticRouteGeneration++;
+        finalObjectiveRouteTracker.clear();
         lastTravelDestination = null;
         lastAchievementDiaryQuery = null;
+        lastQuestPreparationQuery = null;
         sessionDestinations.clear();
         if (mapMarkerController != null)
         {

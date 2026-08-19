@@ -140,6 +140,28 @@ public class SlayerAnswerGuardTest
         assertEquals("stronghold-slayer-cave", result.getDestinations().get(0).getId());
     }
 
+    @Test
+    public void assignedAreaPreservesWikiVerifiedInteriorObjective()
+    {
+        VerifiedLocation interior = new VerifiedLocation(
+            "stronghold-slayer-cave", "Stronghold Slayer Cave",
+            Arrays.asList("Stronghold Slayer Cave", "Stronghold Slayer Dungeon"),
+            new WorldPoint(2443, 9785, 0),
+            "Use this as the final objective; the entrance is only an access step.",
+            "https://oldschool.runescape.wiki/w/Slayer_task/Aberrant_spectres#Locations");
+
+        SlayerAnswerGuard.Result result = guard.enforce(
+            "Go to Stronghold Slayer Cave and use a nose peg, Protect from Magic, " +
+                "and Air spells against their Magic attacks.",
+            "- Equipment: Nose peg\n- Task: Aberrant Spectres\n- Remaining: 129\n" +
+                "- Assigned area: Stronghold Slayer Dungeon",
+            wikiResult(), Collections.singletonList(interior));
+
+        assertEquals(new WorldPoint(2443, 9785, 0),
+            result.getDestinations().get(0).getWorldPoint());
+        assertTrue(result.getDestinations().get(0).getGuidance().contains("final objective"));
+    }
+
     private static WikiResult wikiResult()
     {
         return new WikiResult(Arrays.asList(

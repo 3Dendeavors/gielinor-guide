@@ -175,11 +175,12 @@ public final class OpenAiClient
         requestJson.addProperty("instructions", instructions);
         requestJson.addProperty("store", false);
         requestJson.addProperty("prompt_cache_key", "gielinor-guide-public-grounding-v1");
-        requestJson.addProperty("max_output_tokens", 700);
-        if (model.startsWith("gpt-5.6-") || model.startsWith("gpt-5.4"))
+        requestJson.addProperty("max_output_tokens", 1000);
+        if (model.equals("gpt-5.6") || model.startsWith("gpt-5.6-") ||
+            model.startsWith("gpt-5.4"))
         {
             JsonObject reasoning = new JsonObject();
-            reasoning.addProperty("effort", "low");
+            reasoning.addProperty("effort", "medium");
             requestJson.add("reasoning", reasoning);
         }
         JsonObject text = new JsonObject();
@@ -217,6 +218,10 @@ public final class OpenAiClient
             messages, false);
         request.addProperty("max_output_tokens", 100);
         request.addProperty("prompt_cache_key", "gielinor-guide-query-router-v1");
+        if (request.has("reasoning"))
+        {
+            request.getAsJsonObject("reasoning").addProperty("effort", "low");
+        }
         request.getAsJsonObject("text").add("format", wikiQueryPlanFormat());
         return request;
     }

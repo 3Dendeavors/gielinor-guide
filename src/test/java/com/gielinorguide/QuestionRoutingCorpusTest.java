@@ -80,6 +80,7 @@ public class QuestionRoutingCorpusTest
         add(cases, "which achievement diary should i do next", "Achievement Diary");
 
         add(cases, "what skills do i need for mm2", "Monkey Madness II");
+        add(cases, "what should i do for mm2", "Monkey Madness II");
         add(cases, "what do i need for at first light quest", "At First Light");
         add(cases, "walk me through getting emberlight", "Emberlight");
         add(cases, "am i ready to start monkey madness 2", "Monkey Madness II");

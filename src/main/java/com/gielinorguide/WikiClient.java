@@ -32,6 +32,7 @@ public final class WikiClient
     private final WikiQuestRequirementExpander questRequirementExpander;
     private final WikiSlayerTaskExpander slayerTaskExpander;
     private final WikiDiaryExpander diaryExpander;
+    private final WikiAccessExpander accessExpander;
     private final Map<String, WikiResult> resultCache = new ConcurrentHashMap<>();
     private volatile Call activeCall;
 
@@ -45,6 +46,7 @@ public final class WikiClient
         this.questRequirementExpander = new WikiQuestRequirementExpander(httpClient, gson);
         this.slayerTaskExpander = new WikiSlayerTaskExpander(httpClient, gson);
         this.diaryExpander = new WikiDiaryExpander(httpClient, gson);
+        this.accessExpander = new WikiAccessExpander(httpClient, gson);
     }
 
     public void search(String query, Consumer<WikiResult> callback)
@@ -74,11 +76,20 @@ public final class WikiClient
         boolean expandComparison, boolean expandQuestRequirements,
         Consumer<WikiResult> callback)
     {
+        search(query, expandAcquisition, expandPurpose, expandComparison,
+            expandQuestRequirements, false, callback);
+    }
+
+    public void search(String query, boolean expandAcquisition, boolean expandPurpose,
+        boolean expandComparison, boolean expandQuestRequirements, boolean expandAccess,
+        Consumer<WikiResult> callback)
+    {
         String cacheKey = query.toLowerCase(Locale.ENGLISH).replaceAll("\\s+", " ").trim() +
             (expandAcquisition ? "|acquisition" : "|standard") +
             (expandPurpose ? "|purpose" : "") +
             (expandComparison ? "|comparison" : "") +
-            (expandQuestRequirements ? "|quest-requirements" : "");
+            (expandQuestRequirements ? "|quest-requirements" : "") +
+            (expandAccess ? "|access" : "");
         WikiResult cached = resultCache.get(cacheKey);
         if (cached != null)
         {
@@ -88,7 +99,7 @@ public final class WikiClient
         if (WikiQueryPlanner.isCanonicalPageQuery(query))
         {
             fetchExactPage(query, query, cacheKey, expandAcquisition, expandPurpose,
-                expandComparison, expandQuestRequirements, callback);
+                expandComparison, expandQuestRequirements, expandAccess, callback);
             return;
         }
 
@@ -126,7 +137,8 @@ public final class WikiClient
                     // title first, then fetch that exact page so an unrelated
                     // result cannot be the only result with an extract.
                     fetchExactPage(selectedTitle, query, cacheKey, expandAcquisition,
-                        expandPurpose, expandComparison, expandQuestRequirements, callback);
+                        expandPurpose, expandComparison, expandQuestRequirements,
+                        expandAccess, callback);
                 }
                 catch (IOException | RuntimeException exception)
                 {
@@ -217,7 +229,8 @@ public final class WikiClient
 
     private void fetchExactPage(String title, String requestedQuery, String cacheKey,
         boolean expandAcquisition, boolean expandPurpose, boolean expandComparison,
-        boolean expandQuestRequirements, Consumer<WikiResult> callback)
+        boolean expandQuestRequirements, boolean expandAccess,
+        Consumer<WikiResult> callback)
     {
         Call call = httpClient.newCall(request(buildExactUrl(title)));
         activeCall = call;
@@ -253,15 +266,26 @@ public final class WikiClient
                     };
                     Consumer<WikiResult> afterComparison = expanded ->
                     {
+                        Consumer<WikiResult> afterAccess = withAccess ->
+                        {
+                            if (expandAccess)
+                            {
+                                accessExpander.expand(withAccess, finish);
+                            }
+                            else
+                            {
+                                finish.accept(withAccess);
+                            }
+                        };
                         Consumer<WikiResult> afterSlayerProgression = withProgression ->
                         {
                             if (expandQuestRequirements)
                             {
-                                questRequirementExpander.expand(withProgression, finish);
+                                questRequirementExpander.expand(withProgression, afterAccess);
                             }
                             else
                             {
-                                finish.accept(withProgression);
+                                afterAccess.accept(withProgression);
                             }
                         };
                         if (WikiQueryPlanner.isSlayerProgressionQuery(requestedQuery))
@@ -403,6 +427,7 @@ public final class WikiClient
         questRequirementExpander.cancel();
         slayerTaskExpander.cancel();
         diaryExpander.cancel();
+        accessExpander.cancel();
     }
 
     private static String getString(JsonObject object, String name)

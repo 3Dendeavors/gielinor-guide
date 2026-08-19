@@ -32,6 +32,9 @@ public class OpenAiClientRequestTest
 
         assertFalse(request.getAsJsonObject("text").has("format"));
         assertEquals("low", request.getAsJsonObject("text").get("verbosity").getAsString());
+        assertEquals("medium",
+            request.getAsJsonObject("reasoning").get("effort").getAsString());
+        assertEquals(1000, request.get("max_output_tokens").getAsInt());
     }
 
     @Test
@@ -45,5 +48,7 @@ public class OpenAiClientRequestTest
         assertEquals("wiki_query_plan", format.get("name").getAsString());
         assertTrue(format.get("strict").getAsBoolean());
         assertEquals(100, request.get("max_output_tokens").getAsInt());
+        assertEquals("low",
+            request.getAsJsonObject("reasoning").get("effort").getAsString());
     }
 }

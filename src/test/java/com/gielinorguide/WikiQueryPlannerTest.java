@@ -2,6 +2,7 @@ package com.gielinorguide;
 
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.Collections;
 
 import static org.junit.Assert.assertEquals;
@@ -76,6 +77,24 @@ public class WikiQueryPlannerTest
             WikiQueryPlanner.plan("what do i need for at first light quest"));
         assertTrue(WikiQueryPlanner.isQuestRequirementQuestion(
             "what do i need for at first light quest"));
+        String readiness = "what should i do first to get ready for mm2?";
+        assertEquals("Monkey Madness II", WikiQueryPlanner.plan(readiness));
+        assertTrue(WikiQueryPlanner.isQuestReadinessQuestion(
+            readiness, "Monkey Madness II"));
+        assertFalse(WikiQueryPlanner.isQuestWalkthroughQuestion(
+            readiness, "Monkey Madness II"));
+        assertFalse(WikiQueryPlanner.isReferentialFollowUp(readiness));
+        assertFalse(WikiQueryPlanner.needsSemanticPlanning(
+            readiness, "Monkey Madness II"));
+
+        String broadGuidance = "what should i do for mm2?";
+        assertEquals("Monkey Madness II", WikiQueryPlanner.plan(broadGuidance));
+        assertTrue(WikiQueryPlanner.isQuestReadinessQuestion(
+            broadGuidance, "Monkey Madness II"));
+        assertFalse(WikiQueryPlanner.isQuestWalkthroughQuestion(
+            broadGuidance, "Monkey Madness II"));
+        assertFalse(WikiQueryPlanner.needsSemanticPlanning(
+            broadGuidance, "Monkey Madness II"));
     }
 
     @Test
@@ -123,6 +142,25 @@ public class WikiQueryPlannerTest
     }
 
     @Test
+    public void resolvesDemonstrativeShortcutFollowUpsAgainstRecentContext()
+    {
+        String followUp = "hwo do i unlock that agility shortcut";
+        java.util.List<GuideMessage> history = Arrays.asList(
+            new GuideMessage(GuideMessage.Role.USER, "how to get to observatory"),
+            new GuideMessage(GuideMessage.Role.ASSISTANT,
+                "The Observatory grapple shortcut may need to be unlocked."),
+            new GuideMessage(GuideMessage.Role.USER, followUp));
+
+        assertTrue(WikiQueryPlanner.isContextualSubjectFollowUp(followUp));
+        assertTrue(WikiQueryPlanner.needsSemanticPlanning(followUp,
+            WikiQueryPlanner.plan(followUp)));
+        assertTrue(WikiQueryPlanner.isSemanticQuerySupportedByConversation(
+            followUp, history, "Rocks (Observatory)"));
+        assertFalse(WikiQueryPlanner.isSemanticQuerySupportedByConversation(
+            followUp, history, "Demonic Pacts League/Areas/Varlamore"));
+    }
+
+    @Test
     public void recognizesAchievementDiaryGoalsAndTaskSets()
     {
         assertEquals("Varrock Diary#Hard",
@@ -141,5 +179,7 @@ public class WikiQueryPlannerTest
             "help me with this diary task", "help me with this diary task"));
         assertTrue(WikiQueryPlanner.isReferentialFollowUp(
             "walk me through this diary task"));
+        assertTrue(WikiQueryPlanner.isReferentialFollowUp(
+            "which skill should i work on first for that?"));
     }
 }

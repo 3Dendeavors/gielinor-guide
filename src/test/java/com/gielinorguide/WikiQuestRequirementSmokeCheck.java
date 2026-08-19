@@ -17,10 +17,29 @@ public final class WikiQuestRequirementSmokeCheck
 
     public static void main(String[] args) throws Exception
     {
+        WikiClient client = new WikiClient(new OkHttpClient(), new Gson());
+        Map<String, String> excerpts = fetch(client, "At First Light");
+        requireContains(excerpts, "At First Light - Requirements", "46 Hunter");
+        requireContains(excerpts, "At First Light - Requirements", "30 Herblore");
+        requireContains(excerpts, "At First Light - Requirements", "27 Construction");
+        requireContains(excerpts, "At First Light - Requirements", "Children of the Sun");
+        requireContains(excerpts, "At First Light - Requirements", "Eagles' Peak");
+        requireContains(excerpts, "At First Light - Requirements", "Needle");
+
+        excerpts = fetch(client, "Monkey Madness II");
+        requireContains(excerpts, "Monkey Madness II - Requirements", "69 Slayer");
+        requireContains(excerpts, "Monkey Madness II - Requirements", "60 Firemaking");
+        requireContains(excerpts, "Monkey Madness II - Requirements", "Enlightened Journey");
+        requireContains(excerpts, "Monkey Madness II - Requirements", "Watchtower");
+        System.out.println("Verified quest requirements and items without using OpenAI.");
+    }
+
+    private static Map<String, String> fetch(WikiClient client, String title)
+        throws Exception
+    {
         CountDownLatch done = new CountDownLatch(1);
         AtomicReference<WikiResult> resultRef = new AtomicReference<>();
-        WikiClient client = new WikiClient(new OkHttpClient(), new Gson());
-        client.search("At First Light", false, false, false, true, result ->
+        client.search(title, false, false, false, true, result ->
         {
             resultRef.set(result);
             done.countDown();
@@ -28,25 +47,21 @@ public final class WikiQuestRequirementSmokeCheck
         if (!done.await(60, TimeUnit.SECONDS))
         {
             client.cancel();
-            throw new IllegalStateException("Timed out while checking quest requirements");
+            throw new IllegalStateException(
+                "Timed out while checking quest requirements for " + title);
         }
         WikiResult result = resultRef.get();
         if (result == null || !result.isAvailable())
         {
-            throw new IllegalStateException("Quest requirement grounding was unavailable");
+            throw new IllegalStateException(
+                "Quest requirement grounding was unavailable for " + title);
         }
         Map<String, String> excerpts = new HashMap<>();
         for (WikiSource source : result.getSources())
         {
             excerpts.put(source.getTitle(), source.getExcerpt());
         }
-        requireContains(excerpts, "At First Light - Requirements", "46 Hunter");
-        requireContains(excerpts, "At First Light - Requirements", "30 Herblore");
-        requireContains(excerpts, "At First Light - Requirements", "27 Construction");
-        requireContains(excerpts, "At First Light - Requirements", "Children of the Sun");
-        requireContains(excerpts, "At First Light - Requirements", "Eagles' Peak");
-        requireContains(excerpts, "At First Light - Requirements", "Needle");
-        System.out.println("Verified At First Light requirements and items without using OpenAI.");
+        return excerpts;
     }
 
     private static void requireContains(Map<String, String> excerpts, String title, String text)
