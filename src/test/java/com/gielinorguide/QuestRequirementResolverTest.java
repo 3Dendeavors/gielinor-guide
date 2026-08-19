@@ -52,6 +52,16 @@ public class QuestRequirementResolverTest
     }
 
     @Test
+    public void doesNotHijackSkillTrainingFromRecentQuestContext()
+    {
+        java.util.List<GuideMessage> history = Arrays.asList(
+            new GuideMessage(GuideMessage.Role.USER, "what do i need for mm2"),
+            new GuideMessage(GuideMessage.Role.ASSISTANT, "You need more Firemaking."));
+
+        assertFalse(resolver.supports("how should i level firemaking", history));
+    }
+
+    @Test
     public void reportsOnlyMissingLevels()
     {
         Map<Skill, Integer> levels = qualifyingLevels();

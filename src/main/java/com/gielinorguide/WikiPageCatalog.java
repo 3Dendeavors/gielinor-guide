@@ -16,6 +16,7 @@ public final class WikiPageCatalog
 {
     private static final Map<String, String> ALIASES;
     private static final Map<String, String> STRATEGY_PAGES;
+    private static final Set<String> QUEST_PAGES;
 
     static
     {
@@ -28,8 +29,22 @@ public final class WikiPageCatalog
         register(aliases, "Wintertodt", "wintertodt", "winterdote", "winderdote");
         register(aliases, "Barracuda Trials", "barracuda trials", "baracuda trials");
         register(aliases, "God Wars Dungeon", "god wars dungeon", "gwd");
+        register(aliases, "Food/Fast foods", "triple eat", "triple eating",
+            "combo eat", "combo eating", "double eat", "double eating");
+
+        // Keep non-assignment Slayer questions on purpose-built evidence pages.
+        // Register points before masters so a question containing both phrases
+        // uses the point-optimisation page as its primary source.
+        register(aliases, "Slayer reward point", "slayer points", "slayer point",
+            "farm slayer points", "farming slayer points", "slayer point boosting",
+            "slayer points boosting", "point boost slayer");
+        register(aliases, "Slayer Master", "slayer master", "slayer masters",
+            "best slayer master");
+        register(aliases, "Mortimer", "mortimer", "mortimer slayer master");
+        register(aliases, "Slayer helmet", "slayer helmet", "slayer helm");
 
         register(aliases, "Soulreaper axe", "soulreaper axe", "soul reaper axe");
+        register(aliases, "Emberlight", "emberlight");
         register(aliases, "Pet", "pet", "pets", "cosmetic pet", "cosmetic pets",
             "follower pet", "follower pets", "easy pet", "easiest pet");
         register(aliases, "Revenant ether", "revenant ether", "rev ether", "revs ether");
@@ -59,6 +74,12 @@ public final class WikiPageCatalog
         register(aliases, "Song of the Elves", "song of the elves", "sote");
         register(aliases, "Sins of the Father", "sins of the father", "sotf");
         register(aliases, "While Guthix Sleeps", "while guthix sleeps", "wgs");
+
+        Set<String> quests = new LinkedHashSet<>();
+        Collections.addAll(quests, "Monkey Madness II", "At First Light",
+            "Desert Treasure II", "Dragon Slayer II", "Recipe for Disaster",
+            "Song of the Elves", "Sins of the Father", "While Guthix Sleeps");
+        QUEST_PAGES = Collections.unmodifiableSet(quests);
 
         register(aliases, "Chambers of Xeric", "chambers of xeric", "cox");
         register(aliases, "Theatre of Blood", "theatre of blood", "theater of blood", "tob");
@@ -93,6 +114,9 @@ public final class WikiPageCatalog
         }
         strategies.put("TzTok-Jad", "TzHaar Fight Cave/Strategies");
         strategies.put("Tormented Demons", "Tormented Demon/Strategies");
+        strategies.put("Chambers of Xeric", "Chambers of Xeric/Strategies");
+        strategies.put("Theatre of Blood", "Theatre of Blood/Strategies");
+        strategies.put("Tombs of Amascut", "Tombs of Amascut/Strategies");
         STRATEGY_PAGES = Collections.unmodifiableMap(strategies);
     }
 
@@ -143,9 +167,33 @@ public final class WikiPageCatalog
         return pagesForSmokeCheck().contains(page);
     }
 
+    static boolean isRaidStrategyPage(String page)
+    {
+        return "Chambers of Xeric/Strategies".equals(page) ||
+            "Theatre of Blood/Strategies".equals(page) ||
+            "Tombs of Amascut/Strategies".equals(page);
+    }
+
+    static boolean isQuestPage(String page)
+    {
+        return QUEST_PAGES.contains(page);
+    }
+
     static String addPreferredSectionAnchor(String page, String url)
     {
-        return "Soulreaper axe".equals(page) ? url + "#Creation" : url;
+        if ("Soulreaper axe".equals(page))
+        {
+            return url + "#Creation";
+        }
+        if ("Food/Fast foods".equals(page))
+        {
+            return url + "#Combo_eating";
+        }
+        if ("Slayer reward point".equals(page))
+        {
+            return url + "#Obtaining_points";
+        }
+        return "Slayer helmet".equals(page) ? url + "#Creation" : url;
     }
 
     static Set<String> pagesForSmokeCheck()

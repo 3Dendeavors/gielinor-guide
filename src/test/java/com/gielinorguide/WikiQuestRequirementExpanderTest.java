@@ -27,4 +27,27 @@ public class WikiQuestRequirementExpanderTest
         assertTrue(source.getExcerpt().contains("Needle"));
         assertTrue(source.getExcerpt().contains("Hammer"));
     }
+
+    @Test
+    public void parsesMortimersCurrentSailingQuestGate()
+    {
+        String wikiText = "{{Quest details\n" +
+            "|requirements = * {{SCP|Sailing|62|link=yes}} {{Boostable|no}}\n" +
+            "* {{SCP|Crafting|60|link=yes}} {{Boostable|no}}\n" +
+            "* {{SCP|Runecraft|47|link=yes}} {{Boostable|no}}\n" +
+            "* {{SCP|Mining|53|link=yes}} {{Boostable|no}}\n" +
+            "* Completion of [[Pandemonium]]\n" +
+            "|items = * A [[raft]] or [[skiff]]\n}}";
+        WikiQuestRequirementExpander expander = new WikiQuestRequirementExpander(
+            new OkHttpClient(), new Gson());
+
+        WikiSource source = expander.parse("Fallen From Grace",
+            "https://oldschool.runescape.wiki/w/Fallen_From_Grace", wikiText);
+
+        assertTrue(source.getExcerpt().contains("62 Sailing (not boostable)"));
+        assertTrue(source.getExcerpt().contains("60 Crafting (not boostable)"));
+        assertTrue(source.getExcerpt().contains("47 Runecraft (not boostable)"));
+        assertTrue(source.getExcerpt().contains("53 Mining (not boostable)"));
+        assertTrue(source.getExcerpt().contains("Pandemonium"));
+    }
 }

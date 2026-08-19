@@ -45,12 +45,12 @@ final class WikiAcquisitionExpander
 
     void expand(WikiResult base, Consumer<WikiResult> callback)
     {
-        if (base.getSources().isEmpty())
+        WikiSource primary = base.getPrimarySource();
+        if (primary == null)
         {
             callback.accept(base);
             return;
         }
-        WikiSource primary = base.getSources().get(0);
         Call call = httpClient.newCall(request(rawPageUrl(primary.getTitle())));
         activeCall = call;
         call.enqueue(new Callback()

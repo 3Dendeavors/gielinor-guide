@@ -18,6 +18,12 @@ public class SlayerTaskIntentResolverTest
         assertTrue(resolver.supports("whats the safest way to do this slayer assignment", Collections.emptyList()));
         assertTrue(resolver.supports("where are the monsters for my current task", Collections.emptyList()));
         assertFalse(resolver.supports("what is the fastest way to train slayer", Collections.emptyList()));
+        assertFalse(resolver.supports("which slayer master should I use for points?",
+            Collections.emptyList()));
+        assertFalse(resolver.supports("what's the best slayer master for me?",
+            Collections.emptyList()));
+        assertFalse(resolver.supports("help me get my slayer helmet",
+            Collections.emptyList()));
     }
 
     @Test

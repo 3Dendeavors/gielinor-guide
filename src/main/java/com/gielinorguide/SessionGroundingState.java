@@ -12,9 +12,10 @@ final class SessionGroundingState
         }
     }
 
-    synchronized WikiResult forFollowUp(String question)
+    synchronized WikiResult forFollowUp(String question, boolean hasExplicitTarget)
     {
-        return WikiQueryPlanner.isReferentialFollowUp(question) ? recentWikiResult : null;
+        return !hasExplicitTarget && WikiQueryPlanner.isReferentialFollowUp(question)
+            ? recentWikiResult : null;
     }
 
     synchronized void clear()

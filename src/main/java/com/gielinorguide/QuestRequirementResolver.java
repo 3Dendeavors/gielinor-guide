@@ -40,6 +40,10 @@ public final class QuestRequirementResolver
 
     public boolean supports(String question, List<GuideMessage> history)
     {
+        if (WikiQueryPlanner.isSkillTrainingQuestion(question))
+        {
+            return false;
+        }
         String normalized = normalize(question);
         boolean namesQuest = namesMonkeyMadnessTwo(normalized);
         boolean explicitlyNamesAnotherQuest = !namesQuest &&

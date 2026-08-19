@@ -6,11 +6,17 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.runelite.api.coords.WorldPoint;
 import okhttp3.Call;
 import okhttp3.Callback;
 import okhttp3.HttpUrl;
@@ -23,8 +29,23 @@ import okhttp3.ResponseBody;
 final class WikiSlayerTaskExpander
 {
     private static final String API_URL = "https://oldschool.runescape.wiki/api.php";
+    private static final int MAX_RELATED_PAGES = 6;
     private static final Pattern SECTION = Pattern.compile(
-        "(?ims)^==\\s*(Location Comparison|Safespots)\\s*==\\s*(.*?)(?=^==[^=].*?==\\s*$|\\z)");
+        "(?ims)^==\\s*(Location Comparison|Locations|Safespots)\\s*==\\s*(.*?)(?=^==[^=].*?==\\s*$|\\z)");
+    private static final Pattern STRENGTHS = Pattern.compile(
+        "(?ims)^==\\s*Strengths and weaknesses\\s*==\\s*(.*?)(?=^==[^=].*?==\\s*$|\\z)");
+    private static final Pattern TRANSPORTATION = Pattern.compile(
+        "(?ims)^==\\s*(?:Transportation|Getting there)\\s*==\\s*(.*?)(?=^==[^=].*?==\\s*$|\\z)");
+    private static final Pattern LAYOUT = Pattern.compile(
+        "(?ims)^==\\s*Layout\\s*==\\s*(.*?)(?=^==[^=].*?==\\s*$|\\z)");
+    private static final Pattern WIKI_LINK = Pattern.compile(
+        "\\[\\[([^|#\\]]+)(?:#[^|\\]]*)?(?:\\|[^\\]]*)?]]");
+    private static final Pattern TABLE_LOCATION = Pattern.compile(
+        "(?m)^\\|\\s*\\[\\[([^|#\\]]+)(?:#[^|\\]]*)?(?:\\|[^\\]]*)?]]");
+    private static final Pattern INFOBOX_FIELD = Pattern.compile(
+        "(?im)^\\|\\s*(attack style|elementalweaknesstype|elementalweaknesspercent|max hit|attributes|slaylvl)\\s*=\\s*(.+)$");
+    private static final Pattern MONSTER_PAGE = Pattern.compile(
+        "(?is)\\{\\{\\s*Infobox\\s+Monster\\b");
     private static final Pattern MAP_TEMPLATE = Pattern.compile(
         "(?is)\\{\\{\\s*Map\\b.*?}}\\s*");
 
@@ -40,12 +61,12 @@ final class WikiSlayerTaskExpander
 
     void expand(WikiResult base, Consumer<WikiResult> callback)
     {
-        if (base.getSources().isEmpty())
+        WikiSource primary = base.getPrimarySource();
+        if (primary == null)
         {
             callback.accept(base);
             return;
         }
-        WikiSource primary = base.getSources().get(0);
         Call call = httpClient.newCall(request(rawPageUrl(primary.getTitle())));
         activeCall = call;
         call.enqueue(new Callback()
@@ -69,9 +90,19 @@ final class WikiSlayerTaskExpander
                         callback.accept(base);
                         return;
                     }
-                    WikiSource detail = parse(primary.getTitle(), primary.getUrl(),
-                        revisionContent(body.string()));
-                    callback.accept(detail == null ? base : merge(base, detail));
+                    String wikiText = revisionContent(body.string());
+                    WikiSource detail = parse(primary.getTitle(), primary.getUrl(), wikiText);
+                    WikiResult expanded = merge(base, detail,
+                        objectiveLocations(primary.getUrl(), wikiText));
+                    List<String> relatedPages = relatedPages(wikiText);
+                    if (relatedPages.isEmpty())
+                    {
+                        callback.accept(expanded);
+                    }
+                    else
+                    {
+                        fetchRelatedPages(expanded, relatedPages, callback);
+                    }
                 }
                 catch (IOException | RuntimeException exception)
                 {
@@ -88,14 +119,27 @@ final class WikiSlayerTaskExpander
         int firstSection = text.indexOf("==Slayer Unlocks==");
         if (firstSection > 0)
         {
-            String introduction = text.substring(0, firstSection);
-            int infoboxEnd = introduction.indexOf("}}\n");
-            if (infoboxEnd >= 0)
-            {
-                introduction = introduction.substring(infoboxEnd + 3);
-            }
+            String introduction = afterNamedTemplate(
+                text.substring(0, firstSection), "Infobox Slayer");
             details.append("Verified task combat guidance:\n")
                 .append(plain(introduction));
+        }
+        else
+        {
+            WikiSource monster = parseMonsterPage(title, sourceUrl, text);
+            if (monster != null)
+            {
+                details.append(monster.getExcerpt());
+            }
+            int firstHeading = text.indexOf("==");
+            String introduction = afterNamedTemplate(
+                firstHeading < 0 ? text : text.substring(0, firstHeading),
+                "Infobox Monster");
+            String overview = plain(introduction);
+            if (!overview.isEmpty())
+            {
+                details.append("\nVerified task overview:\n").append(overview);
+            }
         }
         Matcher sections = SECTION.matcher(text);
         while (sections.find())
@@ -117,6 +161,148 @@ final class WikiSlayerTaskExpander
             sourceUrl.replaceFirst("#.*$", "") + "#Location_Comparison", excerpt);
     }
 
+    List<String> relatedPages(String wikiText)
+    {
+        String text = wikiText == null ? "" : wikiText;
+        Set<String> pages = new LinkedHashSet<>();
+        int firstHeading = text.indexOf("==");
+        String introduction = afterNamedTemplate(
+            firstHeading < 0 ? text : text.substring(0, firstHeading), "Infobox Slayer");
+        Matcher monsterLinks = WIKI_LINK.matcher(introduction);
+        while (monsterLinks.find())
+        {
+            String page = monsterLinks.group(1).trim();
+            if (isUsefulRelatedPage(page))
+            {
+                pages.add(page);
+                break;
+            }
+        }
+
+        Matcher sections = SECTION.matcher(text);
+        while (sections.find() && pages.size() < MAX_RELATED_PAGES)
+        {
+            if (!"Location Comparison".equalsIgnoreCase(sections.group(1)) &&
+                !"Locations".equalsIgnoreCase(sections.group(1)))
+            {
+                continue;
+            }
+            Matcher locations = TABLE_LOCATION.matcher(sections.group(2));
+            while (locations.find() && pages.size() < MAX_RELATED_PAGES)
+            {
+                String page = locations.group(1).trim();
+                if (isUsefulRelatedPage(page))
+                {
+                    pages.add(page);
+                }
+            }
+        }
+        return new ArrayList<>(pages);
+    }
+
+    WikiSource parseMonsterPage(String title, String sourceUrl, String wikiText)
+    {
+        String text = wikiText == null ? "" : wikiText;
+        StringBuilder excerpt = new StringBuilder("Verified monster combat details:\n");
+        Matcher fields = INFOBOX_FIELD.matcher(text);
+        while (fields.find())
+        {
+            excerpt.append("- ").append(fieldLabel(fields.group(1))).append(": ")
+                .append(plain(fields.group(2))).append('\n');
+        }
+        Matcher strengths = STRENGTHS.matcher(text);
+        if (strengths.find())
+        {
+            excerpt.append("Verified strengths, weaknesses, and combat setup:\n")
+                .append(plain(strengths.group(1)));
+        }
+        String result = excerpt.toString().trim();
+        if (result.equals("Verified monster combat details:"))
+        {
+            return null;
+        }
+        return new WikiSource(title + " - Combat details",
+            sourceUrl.replaceFirst("#.*$", "") + "#Strengths_and_weaknesses",
+            truncate(result, 5000));
+    }
+
+    WikiSource parseLocationPage(String title, String sourceUrl, String wikiText)
+    {
+        String text = wikiText == null ? "" : wikiText;
+        int firstHeading = text.indexOf("==");
+        String introduction = firstHeading < 0 ? text : text.substring(0, firstHeading);
+        Matcher transport = TRANSPORTATION.matcher(text);
+        StringBuilder excerpt = new StringBuilder("Verified location and route guidance:\n")
+            .append(plain(introduction));
+        if (transport.find())
+        {
+            excerpt.append("\nVerified transportation options:\n")
+                .append(plain(transport.group(1)));
+        }
+        Matcher layout = LAYOUT.matcher(text);
+        if (layout.find())
+        {
+            excerpt.append("\nVerified interior layout and access hazards:\n")
+                .append(plain(layout.group(1)));
+        }
+        String result = excerpt.toString().trim();
+        if (result.equals("Verified location and route guidance:"))
+        {
+            return null;
+        }
+        return new WikiSource(title + " - Getting there", sourceUrl,
+            truncate(result, 4500));
+    }
+
+    List<VerifiedLocation> objectiveLocations(String sourceUrl, String wikiText)
+    {
+        String text = wikiText == null ? "" : wikiText;
+        Matcher sections = SECTION.matcher(text);
+        Map<String, VerifiedLocation> objectives = new LinkedHashMap<>();
+        while (sections.find())
+        {
+            String sectionName = sections.group(1);
+            if (!"Location Comparison".equalsIgnoreCase(sectionName) &&
+                !"Locations".equalsIgnoreCase(sectionName))
+            {
+                continue;
+            }
+            for (String row : sections.group(2).split("(?m)^\\|-\\s*$"))
+            {
+                Matcher location = TABLE_LOCATION.matcher(row);
+                Matcher map = MAP_TEMPLATE.matcher(row);
+                if (!location.find() || !map.find())
+                {
+                    continue;
+                }
+                String name = location.group(1).trim();
+                WorldPoint point = WikiDestinationClient.parseMapTemplate(map.group());
+                if (name.isEmpty() || point == null)
+                {
+                    continue;
+                }
+                String id = destinationId(name);
+                List<String> aliases = new ArrayList<>(Collections.singletonList(name));
+                if (name.toLowerCase(Locale.ENGLISH).contains(" cave"))
+                {
+                    aliases.add(name.replaceAll("(?i) cave", " Dungeon"));
+                }
+                else if (name.toLowerCase(Locale.ENGLISH).contains(" dungeon"))
+                {
+                    aliases.add(name.replaceAll("(?i) dungeon", " Cave"));
+                }
+                String guidance = "The OSRS Wiki task location table verifies an interior " +
+                    "monster spawn at " + point.getX() + ", " + point.getY() +
+                    ", plane " + point.getPlane() + ". Use this as the final objective; " +
+                    "the location entrance is only an access step.";
+                objectives.put(id, new VerifiedLocation(id, name, aliases, point,
+                    guidance, sourceUrl.replaceFirst("#.*$", "") + "#" +
+                        sectionName.replace(' ', '_')));
+            }
+        }
+        return new ArrayList<>(objectives.values());
+    }
+
     void cancel()
     {
         Call call = activeCall;
@@ -124,6 +310,69 @@ final class WikiSlayerTaskExpander
         {
             call.cancel();
         }
+    }
+
+    private void fetchRelatedPages(WikiResult base, List<String> pages,
+        Consumer<WikiResult> callback)
+    {
+        Call call = httpClient.newCall(request(rawPagesUrl(pages)));
+        activeCall = call;
+        call.enqueue(new Callback()
+        {
+            @Override
+            public void onFailure(Call call, IOException exception)
+            {
+                if (!call.isCanceled())
+                {
+                    callback.accept(base);
+                }
+            }
+
+            @Override
+            public void onResponse(Call call, Response response)
+            {
+                try (ResponseBody body = response.body())
+                {
+                    if (!response.isSuccessful() || body == null)
+                    {
+                        callback.accept(base);
+                        return;
+                    }
+                    callback.accept(merge(base, relatedSources(body.string())));
+                }
+                catch (IOException | RuntimeException exception)
+                {
+                    callback.accept(base);
+                }
+            }
+        });
+    }
+
+    List<WikiSource> relatedSources(String json)
+    {
+        JsonObject root = gson.fromJson(json, JsonObject.class);
+        JsonObject query = root == null ? null : root.getAsJsonObject("query");
+        JsonArray pages = query == null ? null : query.getAsJsonArray("pages");
+        List<WikiSource> sources = new ArrayList<>();
+        if (pages == null)
+        {
+            return sources;
+        }
+        for (JsonElement element : pages)
+        {
+            JsonObject page = element.getAsJsonObject();
+            String title = string(page, "title");
+            String url = string(page, "fullurl");
+            String text = revisionContent(page);
+            WikiSource source = MONSTER_PAGE.matcher(text).find()
+                ? parseMonsterPage(title, url, text)
+                : parseLocationPage(title, url, text);
+            if (source != null)
+            {
+                sources.add(source);
+            }
+        }
+        return sources;
     }
 
     private String revisionContent(String json)
@@ -135,7 +384,12 @@ final class WikiSlayerTaskExpander
         {
             return "";
         }
-        JsonArray revisions = pages.get(0).getAsJsonObject().getAsJsonArray("revisions");
+        return revisionContent(pages.get(0).getAsJsonObject());
+    }
+
+    private static String revisionContent(JsonObject page)
+    {
+        JsonArray revisions = page.getAsJsonArray("revisions");
         if (revisions == null || revisions.size() == 0)
         {
             return "";
@@ -155,7 +409,7 @@ final class WikiSlayerTaskExpander
             .replaceAll("\\[\\[([^#|\\]]+)(?:#[^|\\]]*)?]]", "$1")
             .replaceAll("(?is)<ref\\b[^>]*>.*?</ref>|<ref\\b[^>]*/>", " ")
             .replaceAll("(?is)<[^>]+>", " ")
-            .replaceAll("(?is)\\{\\{[^{}]{0,1000}}}", " ")
+            .replaceAll("(?i)\\{\\{\\s*FloorNumber\\s*\\|\\s*uk\\s*=\\s*([0-9]+)[^}]*}}", "$1st floor")
             .replace("'''", "").replace("''", "")
             .replaceAll("(?m)^\\{\\|.*$|^\\|}.*$|^\\|-.*$", "")
             .replaceAll("(?m)^!+\\s*", "")
@@ -164,18 +418,62 @@ final class WikiSlayerTaskExpander
             .replaceAll("[ \\t]+", " ")
             .replaceAll(" *\\r?\\n *", "\n")
             .replaceAll("\\n{2,}", "\n").trim();
-        return text;
+        String previous;
+        do
+        {
+            previous = text;
+            text = text.replaceAll("(?is)\\{\\{[^{}]{0,2000}}}", " ");
+        }
+        while (!text.equals(previous));
+        return text.replaceAll("[ \\t]+", " ")
+            .replaceAll(" *\\r?\\n *", "\n")
+            .replaceAll("\\n{2,}", "\n").trim();
     }
 
-    private static WikiResult merge(WikiResult base, WikiSource addition)
+    private static WikiResult merge(WikiResult base, WikiSource addition,
+        List<VerifiedLocation> destinations)
     {
         Map<String, WikiSource> sources = new LinkedHashMap<>();
         for (WikiSource source : base.getSources())
         {
             sources.put(source.getUrl(), source);
         }
-        sources.put(addition.getUrl(), addition);
-        return new WikiResult(new ArrayList<>(sources.values()), base.isAvailable());
+        if (addition != null)
+        {
+            sources.put(addition.getUrl(), addition);
+        }
+        Map<String, VerifiedLocation> mergedDestinations = new LinkedHashMap<>();
+        for (VerifiedLocation destination : base.getDestinations())
+        {
+            mergedDestinations.put(destination.getId(), destination);
+        }
+        for (VerifiedLocation destination : destinations)
+        {
+            mergedDestinations.put(destination.getId(), destination);
+        }
+        return new WikiResult(new ArrayList<>(sources.values()), base.isAvailable(),
+            new ArrayList<>(mergedDestinations.values()));
+    }
+
+    private static WikiResult merge(WikiResult base, List<WikiSource> additions)
+    {
+        Map<String, WikiSource> sources = new LinkedHashMap<>();
+        for (WikiSource source : base.getSources())
+        {
+            sources.put(source.getUrl(), source);
+        }
+        for (WikiSource addition : additions)
+        {
+            sources.put(addition.getUrl(), addition);
+        }
+        return new WikiResult(new ArrayList<>(sources.values()), base.isAvailable(),
+            base.getDestinations());
+    }
+
+    private static String destinationId(String title)
+    {
+        return title.toLowerCase(Locale.ENGLISH).replaceAll("[^a-z0-9]+", "-")
+            .replaceAll("^-|-$", "");
     }
 
     private static HttpUrl rawPageUrl(String title)
@@ -190,6 +488,82 @@ final class WikiSlayerTaskExpander
             .addQueryParameter("format", "json")
             .addQueryParameter("formatversion", "2")
             .build();
+    }
+
+    private static HttpUrl rawPagesUrl(List<String> titles)
+    {
+        return HttpUrl.parse(API_URL).newBuilder()
+            .addQueryParameter("action", "query")
+            .addQueryParameter("titles", String.join("|", titles))
+            .addQueryParameter("prop", "revisions|info")
+            .addQueryParameter("rvprop", "content")
+            .addQueryParameter("rvslots", "main")
+            .addQueryParameter("inprop", "url")
+            .addQueryParameter("redirects", "1")
+            .addQueryParameter("format", "json")
+            .addQueryParameter("formatversion", "2")
+            .build();
+    }
+
+    private static String afterNamedTemplate(String text, String templateName)
+    {
+        String lower = text.toLowerCase();
+        int start = lower.indexOf("{{" + templateName.toLowerCase());
+        if (start < 0)
+        {
+            return text;
+        }
+        int depth = 0;
+        for (int i = start; i + 1 < text.length(); i++)
+        {
+            String pair = text.substring(i, i + 2);
+            if ("{{".equals(pair))
+            {
+                depth++;
+                i++;
+            }
+            else if ("}}".equals(pair))
+            {
+                depth--;
+                i++;
+                if (depth == 0)
+                {
+                    return text.substring(i + 1);
+                }
+            }
+        }
+        return text;
+    }
+
+    private static boolean isUsefulRelatedPage(String page)
+    {
+        String lower = page.toLowerCase();
+        return !page.isEmpty() && !lower.startsWith("file:") &&
+            !lower.equals("slayer task") && !lower.equals("slayer") &&
+            !lower.equals("slayer monsters");
+    }
+
+    private static String fieldLabel(String field)
+    {
+        String normalized = field.toLowerCase();
+        if ("elementalweaknesstype".equals(normalized))
+        {
+            return "elemental weakness";
+        }
+        if ("elementalweaknesspercent".equals(normalized))
+        {
+            return "elemental weakness bonus";
+        }
+        if ("slaylvl".equals(normalized))
+        {
+            return "Slayer level";
+        }
+        return normalized;
+    }
+
+    private static String truncate(String text, int limit)
+    {
+        return text.length() <= limit ? text : text.substring(0, limit) + "...";
     }
 
     private static Request request(HttpUrl url)

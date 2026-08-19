@@ -27,7 +27,7 @@ final class WikiPurposeExpander
     private static final String API_URL = "https://oldschool.runescape.wiki/api.php";
     private static final int MAX_LINKED_USES = 8;
     private static final Pattern USES_SECTION = Pattern.compile(
-        "(?ims)^==\\s*Uses\\s*==\\s*(.*?)(?=^==[^=].*?==\\s*$|\\z)");
+        "(?ims)^==\\s*(Uses|Charging|Recharging)\\s*==\\s*(.*?)(?=^==[^=].*?==\\s*$|\\z)");
     private static final Pattern WIKI_LINK = Pattern.compile(
         "\\[\\[([^|#\\]]+)(?:#[^|\\]]*)?(?:\\|[^\\]]*)?\\]\\]");
     private static final Pattern PLINK = Pattern.compile(
@@ -45,12 +45,12 @@ final class WikiPurposeExpander
 
     void expand(WikiResult base, Consumer<WikiResult> callback)
     {
-        if (base.getSources().isEmpty())
+        WikiSource primary = base.getPrimarySource();
+        if (primary == null)
         {
             callback.accept(base);
             return;
         }
-        WikiSource primary = base.getSources().get(0);
         Call call = httpClient.newCall(request(rawPageUrl(primary.getTitle())));
         activeCall = call;
         call.enqueue(new Callback()
@@ -106,21 +106,25 @@ final class WikiPurposeExpander
         {
             return null;
         }
-        String sectionText = section.group(1);
+        String heading = section.group(1);
+        String sectionText = section.group(2);
         Set<String> linkedPages = new LinkedHashSet<>();
-        Matcher plinks = PLINK.matcher(sectionText);
-        while (plinks.find() && linkedPages.size() < MAX_LINKED_USES)
+        if ("Uses".equalsIgnoreCase(heading))
         {
-            linkedPages.add(plinks.group(1).trim());
-        }
-        Matcher links = WIKI_LINK.matcher(sectionText);
-        while (links.find() && linkedPages.size() < MAX_LINKED_USES)
-        {
-            String linked = links.group(1).trim();
-            if (!linked.isEmpty() && !linked.equalsIgnoreCase(title) &&
-                !linked.toLowerCase().startsWith("file:"))
+            Matcher plinks = PLINK.matcher(sectionText);
+            while (plinks.find() && linkedPages.size() < MAX_LINKED_USES)
             {
-                linkedPages.add(linked);
+                linkedPages.add(plinks.group(1).trim());
+            }
+            Matcher links = WIKI_LINK.matcher(sectionText);
+            while (links.find() && linkedPages.size() < MAX_LINKED_USES)
+            {
+                String linked = links.group(1).trim();
+                if (!linked.isEmpty() && !linked.equalsIgnoreCase(title) &&
+                    !linked.toLowerCase().startsWith("file:"))
+                {
+                    linkedPages.add(linked);
+                }
             }
         }
         String plain = sectionText
@@ -136,8 +140,8 @@ final class WikiPurposeExpander
         {
             plain = plain.substring(0, 2200) + "...";
         }
-        WikiSource source = new WikiSource(title + " - Uses",
-            sourceUrl.replaceFirst("#.*$", "") + "#Uses", plain);
+        WikiSource source = new WikiSource(title + " - " + heading,
+            sourceUrl.replaceFirst("#.*$", "") + "#" + heading, plain);
         return new UsesGrounding(source, new ArrayList<>(linkedPages));
     }
 

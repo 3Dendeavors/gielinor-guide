@@ -47,6 +47,21 @@ public class TravelResolverTest
     }
 
     @Test
+    public void slayerRoutesDoNotConfuseRingOfDuelingWithSlayerRing()
+    {
+        List<VerifiedTravelOption> tower = travelResolver.forDestination("slayer-tower");
+        assertEquals("Slayer ring to Slayer Tower", tower.get(0).getName());
+        assertTrue(tower.get(0).getGuidance().contains("ring of dueling"));
+        assertEquals("Fairy ring CKS", tower.get(1).getName());
+
+        List<VerifiedTravelOption> stronghold =
+            travelResolver.forDestination("stronghold-slayer-cave");
+        assertTrue(stronghold.get(0).getGuidance().contains("ring of dueling"));
+        assertEquals("Spirit tree to Tree Gnome Stronghold",
+            stronghold.get(1).getName());
+    }
+
+    @Test
     public void followUpWikiSearchIncludesResolvedDestination()
     {
         VerifiedLocation hairdresser = locationResolver.byId("falador-hairdresser");

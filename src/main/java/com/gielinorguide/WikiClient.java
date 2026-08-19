@@ -31,6 +31,7 @@ public final class WikiClient
     private final WikiComparisonExpander comparisonExpander;
     private final WikiQuestRequirementExpander questRequirementExpander;
     private final WikiSlayerTaskExpander slayerTaskExpander;
+    private final WikiDiaryExpander diaryExpander;
     private final Map<String, WikiResult> resultCache = new ConcurrentHashMap<>();
     private volatile Call activeCall;
 
@@ -43,6 +44,7 @@ public final class WikiClient
         this.comparisonExpander = new WikiComparisonExpander(httpClient, gson);
         this.questRequirementExpander = new WikiQuestRequirementExpander(httpClient, gson);
         this.slayerTaskExpander = new WikiSlayerTaskExpander(httpClient, gson);
+        this.diaryExpander = new WikiDiaryExpander(httpClient, gson);
     }
 
     public void search(String query, Consumer<WikiResult> callback)
@@ -142,8 +144,14 @@ public final class WikiClient
 
     HttpUrl buildExactUrl(String title)
     {
+        String pageTitle = WikiQueryPlanner.stripSection(title);
         boolean slayerTaskGuide = title != null &&
             title.toLowerCase(Locale.ENGLISH).startsWith("slayer task/");
+        boolean slayerPlanningGuide = "Slayer Master".equals(title) ||
+            "Slayer reward point".equals(title) || "Mortimer".equals(title);
+        boolean preparationGuide = WikiPageCatalog.isRaidStrategyPage(title);
+        boolean trainingGuide = title != null && title.endsWith(" training");
+        boolean diaryGuide = WikiQueryPlanner.isAchievementDiaryQuery(title);
         return HttpUrl.parse(API_URL).newBuilder()
             .addQueryParameter("action", "query")
             .addQueryParameter("prop", "extracts|info")
@@ -151,12 +159,15 @@ public final class WikiClient
             // Intro-only extracts often stop before the actionable first
             // section (notably the level 1-30 section of Sailing training).
             // Keep the payload bounded while including that first section.
-            .addQueryParameter("exchars", slayerTaskGuide ? "5200" : "1200")
+            .addQueryParameter("exchars",
+                trainingGuide ? "7000" :
+                    diaryGuide ? "7000" :
+                    slayerTaskGuide || slayerPlanningGuide || preparationGuide ? "5200" : "1200")
             .addQueryParameter("inprop", "url")
             .addQueryParameter("redirects", "1")
             .addQueryParameter("format", "json")
             .addQueryParameter("formatversion", "2")
-            .addQueryParameter("titles", title)
+            .addQueryParameter("titles", pageTitle)
             .build();
     }
 
@@ -201,7 +212,7 @@ public final class WikiClient
                 }
             }
         }
-        return bestTitle;
+        return bestRelevance >= 30 ? bestTitle : null;
     }
 
     private void fetchExactPage(String title, String requestedQuery, String cacheKey,
@@ -242,13 +253,27 @@ public final class WikiClient
                     };
                     Consumer<WikiResult> afterComparison = expanded ->
                     {
-                        if (expandQuestRequirements)
+                        Consumer<WikiResult> afterSlayerProgression = withProgression ->
                         {
-                            questRequirementExpander.expand(expanded, finish);
+                            if (expandQuestRequirements)
+                            {
+                                questRequirementExpander.expand(withProgression, finish);
+                            }
+                            else
+                            {
+                                finish.accept(withProgression);
+                            }
+                        };
+                        if (WikiQueryPlanner.isSlayerProgressionQuery(requestedQuery))
+                        {
+                            questRequirementExpander.expandPage(expanded,
+                                "Fallen From Grace",
+                                "https://oldschool.runescape.wiki/w/Fallen_From_Grace",
+                                afterSlayerProgression);
                         }
                         else
                         {
-                            finish.accept(expanded);
+                            afterSlayerProgression.accept(expanded);
                         }
                     };
                     Consumer<WikiResult> afterPurpose = expanded ->
@@ -273,7 +298,7 @@ public final class WikiClient
                             afterPurpose.accept(expanded);
                         }
                     };
-                    Consumer<WikiResult> afterSlayer = expanded ->
+                    Consumer<WikiResult> afterDiary = expanded ->
                     {
                         if (expandAcquisition)
                         {
@@ -284,7 +309,22 @@ public final class WikiClient
                             afterAcquisition.accept(expanded);
                         }
                     };
-                    if (title.toLowerCase(Locale.ENGLISH).startsWith("slayer task/"))
+                    Consumer<WikiResult> afterSlayer = expanded ->
+                    {
+                        if (WikiQueryPlanner.isAchievementDiaryQuery(requestedQuery) ||
+                            WikiQueryPlanner.isAchievementDiaryQuery(title))
+                        {
+                            diaryExpander.expand(expanded,
+                                WikiQueryPlanner.achievementDiaryTier(requestedQuery),
+                                afterDiary);
+                        }
+                        else
+                        {
+                            afterDiary.accept(expanded);
+                        }
+                    };
+                    if (title.toLowerCase(Locale.ENGLISH).startsWith("slayer task/") ||
+                        requestedQuery.toLowerCase(Locale.ENGLISH).startsWith("slayer task/"))
                     {
                         slayerTaskExpander.expand(result, afterSlayer);
                     }
@@ -328,8 +368,7 @@ public final class WikiClient
                 String url = WikiPageCatalog.addPreferredSectionAnchor(title,
                     getString(page, "fullurl"));
                 String excerpt = compact(getString(page, "extract"),
-                    title.toLowerCase(Locale.ENGLISH).startsWith("slayer task/")
-                        ? 5200 : MAX_EXCERPT_LENGTH);
+                    expandedExcerptLimit(title));
                 if (!title.isEmpty() && !url.isEmpty() && !excerpt.isEmpty())
                 {
                     sources.add(new WikiSource(title, url, excerpt));
@@ -363,6 +402,7 @@ public final class WikiClient
         comparisonExpander.cancel();
         questRequirementExpander.cancel();
         slayerTaskExpander.cancel();
+        diaryExpander.cancel();
     }
 
     private static String getString(JsonObject object, String name)
@@ -379,6 +419,24 @@ public final class WikiClient
             return compact;
         }
         return compact.substring(0, maxLength) + "...";
+    }
+
+    private static int expandedExcerptLimit(String title)
+    {
+        String normalized = title == null ? "" : title.toLowerCase(Locale.ENGLISH);
+        if (normalized.startsWith("slayer task/") ||
+            "slayer master".equals(normalized) ||
+            "slayer reward point".equals(normalized) ||
+            "mortimer".equals(normalized) || WikiPageCatalog.isRaidStrategyPage(title) ||
+            WikiQueryPlanner.isAchievementDiaryQuery(title))
+        {
+            return 5200;
+        }
+        if (normalized.endsWith(" training"))
+        {
+            return 7000;
+        }
+        return MAX_EXCERPT_LENGTH;
     }
 
     private static int relevance(String title, String query)

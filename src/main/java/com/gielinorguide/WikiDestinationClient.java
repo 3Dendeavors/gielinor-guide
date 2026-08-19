@@ -32,7 +32,8 @@ public final class WikiDestinationClient
     private static final Pattern X_PARAMETER = Pattern.compile("(?i)(?:^|\\|)\\s*x\\s*=\\s*(\\d{1,5})");
     private static final Pattern Y_PARAMETER = Pattern.compile("(?i)(?:^|\\|)\\s*y\\s*=\\s*(\\d{1,5})");
     private static final Pattern PLANE_PARAMETER = Pattern.compile("(?i)(?:^|\\|)\\s*(?:plane|p)\\s*=\\s*([0-3])");
-    private static final Pattern POSITIONAL_COORDINATES = Pattern.compile("(?:^|\\|)\\s*(\\d{4,5})\\s*,\\s*(\\d{4,5})(?:\\||$)");
+    private static final Pattern POSITIONAL_COORDINATES = Pattern.compile(
+        "(?:^|\\|)\\s*(\\d{4,5})\\s*,\\s*(\\d{4,5})(?=\\s*(?:,|\\||}|$))");
     private static final Pattern PRIMARY_MAP_ASSIGNMENT = Pattern.compile(
         "(?is)\\|\\s*map\\s*=\\s*\\{\\{\\s*(?:ocean\\s+)?map\\b");
     private static final Pattern TRAVEL_SECTION = Pattern.compile(
@@ -268,7 +269,7 @@ public final class WikiDestinationClient
         }
     }
 
-    private static WorldPoint parseMapTemplate(String template)
+    static WorldPoint parseMapTemplate(String template)
     {
         Integer x = matchInt(X_PARAMETER, template);
         Integer y = matchInt(Y_PARAMETER, template);

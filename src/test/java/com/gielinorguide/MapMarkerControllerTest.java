@@ -14,7 +14,10 @@ public class MapMarkerControllerTest
         WorldPoint target = new WorldPoint(3165, 3490, 0);
         Map<String, Object> payload = MapMarkerController.shortestPathPayload(target);
 
-        assertEquals(1, payload.size());
+        assertEquals(2, payload.size());
         assertEquals(target, payload.get("target"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> config = (Map<String, Object>) payload.get("config");
+        assertEquals(true, config.get("postTransports"));
     }
 }

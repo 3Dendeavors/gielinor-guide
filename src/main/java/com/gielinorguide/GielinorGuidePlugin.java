@@ -19,6 +19,7 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.PluginChanged;
+import net.runelite.client.events.PluginMessage;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.plugins.Plugin;
@@ -69,8 +70,6 @@ public final class GielinorGuidePlugin extends Plugin
     private final ConversationState conversation = new ConversationState();
     private final LocationResolver locationResolver = new LocationResolver();
     private final TravelResolver travelResolver = new TravelResolver();
-    private final QuestRequirementResolver questRequirementResolver =
-        new QuestRequirementResolver(locationResolver);
     private final LocalTravelAdvisor localTravelAdvisor = new LocalTravelAdvisor(locationResolver);
     private final LocalMapIntentResolver localMapIntentResolver =
         new LocalMapIntentResolver(locationResolver);
@@ -88,7 +87,9 @@ public final class GielinorGuidePlugin extends Plugin
     private NavigationButton navigationButton;
     private volatile boolean running;
     private volatile VerifiedLocation lastTravelDestination;
+    private volatile String lastAchievementDiaryQuery;
     private int automaticRouteGeneration;
+    private volatile boolean awaitingRouteTransport;
 
     @Provides
     GielinorGuideConfig provideConfig(ConfigManager configManager)
@@ -111,6 +112,38 @@ public final class GielinorGuidePlugin extends Plugin
                     panel.setBankContextStatus(true, playerContextProvider.hasBankSnapshot());
                     panel.setStatus("Bank snapshot ready for guide and travel advice.");
                 });
+            }
+        }
+    }
+
+    @Subscribe
+    public void onPluginMessage(PluginMessage event)
+    {
+        if (!awaitingRouteTransport || !"shortestpath".equals(event.getNamespace()) ||
+            !"transports".equals(event.getName()))
+        {
+            return;
+        }
+        Object values = event.getData().get("displayInfo");
+        if (!(values instanceof List<?>))
+        {
+            return;
+        }
+        for (Object value : (List<?>) values)
+        {
+            String step = value == null ? "" : value.toString()
+                .replaceAll("<[^>]+>", "").trim();
+            if (!step.isEmpty())
+            {
+                awaitingRouteTransport = false;
+                SwingUtilities.invokeLater(() ->
+                {
+                    if (running && panel != null)
+                    {
+                        panel.setStatus("Shortest Path first route transport: " + step);
+                    }
+                });
+                return;
             }
         }
     }
@@ -204,6 +237,7 @@ public final class GielinorGuidePlugin extends Plugin
         }
         conversation.clear();
         lastTravelDestination = null;
+        lastAchievementDiaryQuery = null;
         sessionDestinations.clear();
         SwingUtilities.invokeLater(() ->
         {
@@ -234,16 +268,6 @@ public final class GielinorGuidePlugin extends Plugin
             return;
         }
         List<GuideMessage> questHistory = conversation.snapshot();
-        if (questRequirementResolver.supports(question, questHistory))
-        {
-            conversation.addUserMessage(question);
-            panel.setLoading(true);
-            panel.setStatus("Checking your skills locally...");
-            playerContextProvider.captureSkillLevels(levels ->
-                questRequirementResolver.answer(question, levels, questHistory).ifPresent(response ->
-                    SwingUtilities.invokeLater(() -> handleSuccess(response))));
-            return;
-        }
         if (slayerTaskIntentResolver.supports(question, questHistory))
         {
             conversation.addUserMessage(question);
@@ -354,7 +378,105 @@ public final class GielinorGuidePlugin extends Plugin
                 }));
             return;
         }
+        String plannedQuery = WikiQueryPlanner.plan(question);
+        if (!WikiQueryPlanner.isAchievementDiaryQuery(plannedQuery) &&
+            lastAchievementDiaryQuery != null &&
+            WikiQueryPlanner.isReferentialFollowUp(question))
+        {
+            plannedQuery = lastAchievementDiaryQuery;
+        }
+        if (WikiQueryPlanner.isAchievementDiaryQuery(plannedQuery))
+        {
+            lastAchievementDiaryQuery = plannedQuery;
+        }
+        else if (!WikiQueryPlanner.isReferentialFollowUp(question))
+        {
+            lastAchievementDiaryQuery = null;
+        }
+        if (WikiQueryPlanner.isAchievementDiaryWalkthroughQuestion(question, plannedQuery))
+        {
+            String integrationContext = prepareQuestIntegrations(
+                WikiQueryPlanner.achievementDiaryHelperName(plannedQuery));
+            askOpenAi(question, true, Collections.emptyList(), null,
+                integrationContext, plannedQuery, false);
+            return;
+        }
+        if (WikiQueryPlanner.isQuestWalkthroughQuestion(question, plannedQuery))
+        {
+            String questIntegrationContext = prepareQuestIntegrations(plannedQuery);
+            askOpenAi(question, true, Collections.emptyList(), null,
+                questIntegrationContext, plannedQuery, false);
+            return;
+        }
+        if (WikiQueryPlanner.isGoalWalkthroughQuestion(question))
+        {
+            String questIntegrationContext = prepareQuestIntegrations("");
+            askOpenAi(question, true, Collections.emptyList(), null,
+                questIntegrationContext, plannedQuery, false);
+            return;
+        }
         askOpenAi(question, true);
+    }
+
+    private String prepareQuestIntegrations(String questTitle)
+    {
+        String shortestPath = activatePlugin("Shortest Path");
+        if (isPluginInstalled("Quest Helper") &&
+            ("active".equals(shortestPath) || "started".equals(shortestPath)))
+        {
+            configManager.setConfiguration("questhelper", "useShortestPath", true);
+        }
+        String questHelper = activatePlugin("Quest Helper");
+        panel.setStatus("Preparing Quest Helper and Shortest Path...");
+        String selection = questTitle == null || questTitle.trim().isEmpty()
+            ? "If the verified evidence establishes a prerequisite quest, tell the player to " +
+                "open the Quest Helper sidebar and select that quest by name."
+            : "Tell the player to open the Quest Helper sidebar and select " + questTitle + ".";
+        return "RuneLite Quest Helper integration (local, authoritative): Quest Helper is " +
+            questHelper + "; Shortest Path is " + shortestPath + ". " +
+            "There is no supported cross-plugin command to select a specific Quest Helper. " +
+            selection + " Do not claim it was selected. Once selected, Quest Helper owns the live current " +
+            "step and map highlights. Gielinor Guide enabled Quest Helper's Shortest Path " +
+            "setting when both plugins were available, so do not ask the player to configure it. " +
+            "Shortest Path cannot display a route until a specific current step has a verified destination.";
+    }
+
+    private boolean isPluginInstalled(String pluginName)
+    {
+        for (Plugin candidate : pluginManager.getPlugins())
+        {
+            if (pluginName.equalsIgnoreCase(candidate.getName()))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String activatePlugin(String pluginName)
+    {
+        for (Plugin candidate : pluginManager.getPlugins())
+        {
+            if (!pluginName.equalsIgnoreCase(candidate.getName()))
+            {
+                continue;
+            }
+            if (pluginManager.isPluginActive(candidate))
+            {
+                return "active";
+            }
+            try
+            {
+                pluginManager.setPluginEnabled(candidate, true);
+                pluginManager.startPlugin(candidate);
+                return pluginManager.isPluginActive(candidate) ? "started" : "installed but disabled";
+            }
+            catch (Exception exception)
+            {
+                return "installed but could not be started";
+            }
+        }
+        return "not installed";
     }
 
     private void askOpenAi(String question, boolean addUserToConversation)
@@ -378,12 +500,13 @@ public final class GielinorGuidePlugin extends Plugin
         List<VerifiedLocation> verifiedDestinations, VerifiedLocation autoRouteDestination)
     {
         askOpenAi(question, addUserToConversation, verifiedDestinations,
-            autoRouteDestination, "", null);
+            autoRouteDestination, "", null, false);
     }
 
     private void askOpenAi(String question, boolean addUserToConversation,
         List<VerifiedLocation> verifiedDestinations, VerifiedLocation autoRouteDestination,
-        String additionalPlayerContext, String wikiQueryOverride)
+        String additionalPlayerContext, String wikiQueryOverride,
+        boolean autoRouteFirstResolvedDestination)
     {
         if (!config.enableExternalRequests())
         {
@@ -435,7 +558,8 @@ public final class GielinorGuidePlugin extends Plugin
                 question, combinedPlayerContext, apiKey, model, verifiedDestinations,
                 wikiQueryOverride,
                 response -> SwingUtilities.invokeLater(() ->
-                    handleOpenAiSuccess(response, autoRouteDestination)),
+                    handleOpenAiSuccess(response, autoRouteDestination,
+                        autoRouteFirstResolvedDestination)),
                 error -> SwingUtilities.invokeLater(() -> handleError(error)));
         });
     }
@@ -463,13 +587,19 @@ public final class GielinorGuidePlugin extends Plugin
         }
         panel.setStatus("Checking the OSRS Wiki task guide and your enabled gear context...");
         askOpenAi(question, false, Collections.emptyList(), null,
-            task.asPlayerContext(), task.getWikiPageTitle());
+            task.asPlayerContext(), task.getWikiPageTitle(), true);
     }
 
     private void handleOpenAiSuccess(GuideResponse response,
-        VerifiedLocation autoRouteDestination)
+        VerifiedLocation autoRouteDestination, boolean autoRouteFirstResolvedDestination)
     {
-        if (autoRouteDestination == null)
+        VerifiedLocation routeDestination = autoRouteDestination;
+        if (routeDestination == null && autoRouteFirstResolvedDestination &&
+            !response.getDestinations().isEmpty())
+        {
+            routeDestination = response.getDestinations().get(0);
+        }
+        if (routeDestination == null)
         {
             handleSuccess(response);
             return;
@@ -479,7 +609,7 @@ public final class GielinorGuidePlugin extends Plugin
             response.getAnswer(), response.getSources(), response.getDestinations(),
             GuideResponse.Routing.ROUTE_NOW);
         handleSuccess(routedResponse);
-        applyAutomaticRoute(autoRouteDestination);
+        applyAutomaticRoute(routeDestination);
     }
 
     private void applyAutomaticRoute(VerifiedLocation destination)
@@ -539,6 +669,7 @@ public final class GielinorGuidePlugin extends Plugin
         IntegrationStatus integrations = integrationStatus();
         if (integrations.isShortestPathReady())
         {
+            awaitingRouteTransport = true;
             mapMarkerController.route(destination);
             panel.setStatus("Shortest Path route set for " + destination.getName() +
                 ". Open the world map to view it.");
@@ -559,6 +690,7 @@ public final class GielinorGuidePlugin extends Plugin
         conversation.clear();
         automaticRouteGeneration++;
         lastTravelDestination = null;
+        lastAchievementDiaryQuery = null;
         sessionDestinations.clear();
         if (mapMarkerController != null)
         {

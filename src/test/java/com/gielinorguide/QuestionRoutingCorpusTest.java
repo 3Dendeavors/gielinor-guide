@@ -66,9 +66,22 @@ public class QuestionRoutingCorpusTest
         add(cases, "which cosmetic pet is easiest to obtain?", "Pet");
         add(cases, "what do i need for a fire cape", "Fire cape");
         add(cases, "requirements for infernal cape", "Infernal cape");
+        add(cases, "which slayer master should I use to farm slayer points best?",
+            "Slayer reward point");
+        add(cases, "what's the best slayer master for me?", "Slayer Master");
+        add(cases, "help me get my slayer helmet", "Slayer helmet");
+        add(cases, "how do I get a slayer helm?", "Slayer helmet");
+        add(cases, "is Mortimer the best Slayer master for me?", "Mortimer");
+
+        add(cases, "walk me through varrock hard diary", "Varrock Diary#Hard");
+        add(cases, "help me complete ardy medium tasks", "Ardougne Diary#Medium");
+        add(cases, "what do i need for lumbridge elite diary",
+            "Lumbridge & Draynor Diary#Elite");
+        add(cases, "which achievement diary should i do next", "Achievement Diary");
 
         add(cases, "what skills do i need for mm2", "Monkey Madness II");
         add(cases, "what do i need for at first light quest", "At First Light");
+        add(cases, "walk me through getting emberlight", "Emberlight");
         add(cases, "am i ready to start monkey madness 2", "Monkey Madness II");
         add(cases, "what are the reqs for dt2", "Desert Treasure II");
         add(cases, "requirements for dragon slayer two", "Dragon Slayer II");
@@ -86,8 +99,11 @@ public class QuestionRoutingCorpusTest
         add(cases, "how do i get to gwd", "God Wars Dungeon");
 
         add(cases, "how do i start cox", "Chambers of Xeric");
-        add(cases, "what do i need for tob", "Theatre of Blood");
+        add(cases, "how do I prepare for cox?", "Chambers of Xeric/Strategies");
+        add(cases, "what do i need for tob", "Theatre of Blood/Strategies");
+        add(cases, "what should I do to prep for tob?", "Theatre of Blood/Strategies");
         add(cases, "how do i unlock toa", "Tombs of Amascut");
+        add(cases, "what do I need to do toa?", "Tombs of Amascut/Strategies");
         add(cases, "what gear for cg", "Corrupted Gauntlet");
         add(cases, "how do perilous moons work", "Moons of Peril");
         add(cases, "how do i unlock colo", "Fortis Colosseum");

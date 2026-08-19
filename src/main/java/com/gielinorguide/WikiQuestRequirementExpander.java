@@ -43,13 +43,19 @@ final class WikiQuestRequirementExpander
 
     void expand(WikiResult base, Consumer<WikiResult> callback)
     {
-        if (base.getSources().isEmpty())
+        WikiSource primary = base.getPrimarySource();
+        if (primary == null)
         {
             callback.accept(base);
             return;
         }
-        WikiSource primary = base.getSources().get(0);
-        Call call = httpClient.newCall(request(rawPageUrl(primary.getTitle())));
+        expandPage(base, primary.getTitle(), primary.getUrl(), callback);
+    }
+
+    void expandPage(WikiResult base, String title, String sourceUrl,
+        Consumer<WikiResult> callback)
+    {
+        Call call = httpClient.newCall(request(rawPageUrl(title)));
         activeCall = call;
         call.enqueue(new Callback()
         {
@@ -72,7 +78,7 @@ final class WikiQuestRequirementExpander
                         callback.accept(base);
                         return;
                     }
-                    WikiSource requirements = parse(primary.getTitle(), primary.getUrl(),
+                    WikiSource requirements = parse(title, sourceUrl,
                         revisionContent(body.string()));
                     callback.accept(requirements == null ? base : merge(base, requirements));
                 }

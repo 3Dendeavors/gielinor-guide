@@ -6,6 +6,7 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class WikiClientTest
 {
@@ -26,6 +27,24 @@ public class WikiClientTest
     }
 
     @Test
+    public void redirectsRetainCanonicalPageAcrossContentTypes()
+    {
+        assertResolvedTitle("Slayer task/Earth Warriors", "Earth warrior");
+        assertResolvedTitle("bofa", "Bow of faerdhinen");
+        assertResolvedTitle("mm2", "Monkey Madness II");
+    }
+
+    @Test
+    public void diaryTierUsesCanonicalPageAndExpandedGrounding()
+    {
+        okhttp3.HttpUrl url = client.buildUrl("Varrock Diary#Hard");
+
+        assertEquals("Varrock Diary", url.queryParameter("titles"));
+        assertEquals("7000", url.queryParameter("exchars"));
+        assertNull(url.queryParameter("generator"));
+    }
+
+    @Test
     public void canonicalPageBypassesFuzzySearch()
     {
         okhttp3.HttpUrl url = client.buildUrl("Soulreaper axe");
@@ -40,6 +59,66 @@ public class WikiClientTest
         assertEquals("Slayer task/Aberrant spectres", url.queryParameter("titles"));
         assertEquals("5200", url.queryParameter("exchars"));
         assertNull(url.queryParameter("generator"));
+    }
+
+    @Test
+    public void slayerPlanningPagesUseExactExpandedExcerpts()
+    {
+        okhttp3.HttpUrl masters = client.buildUrl("Slayer Master");
+        assertEquals("Slayer Master", masters.queryParameter("titles"));
+        assertEquals("5200", masters.queryParameter("exchars"));
+        assertNull(masters.queryParameter("generator"));
+
+        okhttp3.HttpUrl points = client.buildUrl("Slayer reward point");
+        assertEquals("Slayer reward point", points.queryParameter("titles"));
+        assertEquals("5200", points.queryParameter("exchars"));
+        assertNull(points.queryParameter("generator"));
+
+        okhttp3.HttpUrl mortimer = client.buildUrl("Mortimer");
+        assertEquals("Mortimer", mortimer.queryParameter("titles"));
+        assertEquals("5200", mortimer.queryParameter("exchars"));
+        assertNull(mortimer.queryParameter("generator"));
+    }
+
+    @Test
+    public void raidPreparationPagesUseExpandedStrategyEvidence()
+    {
+        okhttp3.HttpUrl url = client.buildUrl("Chambers of Xeric/Strategies");
+        assertEquals("Chambers of Xeric/Strategies", url.queryParameter("titles"));
+        assertEquals("5200", url.queryParameter("exchars"));
+        assertNull(url.queryParameter("generator"));
+
+        String longExcerpt = String.join("", java.util.Collections.nCopies(2200, "x"));
+        WikiResult result = client.parse("{\"query\":{\"pages\":[" +
+            page("Chambers of Xeric/Strategies", longExcerpt) + "]}}",
+            "Chambers of Xeric/Strategies");
+        assertEquals(2200, result.getSources().get(0).getExcerpt().length());
+    }
+
+    @Test
+    public void skillTrainingPagesRetainNearbyLevelBands()
+    {
+        okhttp3.HttpUrl url = client.buildUrl("Crafting training");
+        assertEquals("Crafting training", url.queryParameter("titles"));
+        assertEquals("7000", url.queryParameter("exchars"));
+
+        String longExcerpt = String.join("", java.util.Collections.nCopies(5000, "x"));
+        WikiResult result = client.parse("{\"query\":{\"pages\":[" +
+            page("Crafting training", longExcerpt) + "]}}", "Crafting training");
+        assertEquals(5000, result.getSources().get(0).getExcerpt().length());
+    }
+
+    @Test
+    public void slayerSourcesLinkToActionableSections()
+    {
+        WikiResult points = client.parse("{\"query\":{\"pages\":[" +
+            page("Slayer reward point", "Point boosting guidance") + "]}}",
+            "Slayer reward point");
+        assertTrue(points.getSources().get(0).getUrl().endsWith("#Obtaining_points"));
+
+        WikiResult helmet = client.parse("{\"query\":{\"pages\":[" +
+            page("Slayer helmet", "Creation requirements") + "]}}", "Slayer helmet");
+        assertTrue(helmet.getSources().get(0).getUrl().endsWith("#Creation"));
     }
 
     @Test
@@ -64,6 +143,20 @@ public class WikiClientTest
     }
 
     @Test
+    public void rejectsUnrelatedLeaguePageForNamedMainGameItem()
+    {
+        String onlyLeagueResult = "{\"query\":{\"pages\":[" +
+            "{\"index\":1,\"title\":\"Demonic Pacts League/Areas/Varlamore\"}]}}";
+        assertNull(client.selectSearchTitle(onlyLeagueResult, "trident of the swamp"));
+
+        String withItemPage = "{\"query\":{\"pages\":[" +
+            "{\"index\":1,\"title\":\"Demonic Pacts League/Areas/Varlamore\"}," +
+            "{\"index\":2,\"title\":\"Trident of the swamp\"}]}}";
+        assertEquals("Trident of the swamp",
+            client.selectSearchTitle(withItemPage, "trident of the swamp"));
+    }
+
+    @Test
     public void soulreaperSourceLinksToCreationSection()
     {
         String json = "{\"query\":{\"pages\":[" +
@@ -77,5 +170,13 @@ public class WikiClientTest
     {
         return "{\"title\":\"" + title + "\",\"fullurl\":\"https://oldschool.runescape.wiki/w/" +
             title.replace(" ", "_") + "\",\"extract\":\"" + extract + "\"}";
+    }
+
+    private void assertResolvedTitle(String requestedTitle, String resolvedTitle)
+    {
+        WikiResult result = client.parse("{\"query\":{\"pages\":[" +
+            page(resolvedTitle, "Canonical page content") + "]}}", requestedTitle);
+
+        assertEquals(resolvedTitle, result.getPrimarySource().getTitle());
     }
 }

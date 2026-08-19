@@ -34,6 +34,16 @@ final class WikiComparisonExpander
     {
         Map<String, List<String>> candidates = new LinkedHashMap<>();
         candidates.put("Pet", Arrays.asList("Kitten", "Gertrude's Cat"));
+        candidates.put("Slayer Master", Arrays.asList(
+            "Mortimer", "Slayer reward point", "Slayer training"));
+        candidates.put("Slayer reward point", Arrays.asList(
+            "Mortimer", "Slayer Master", "Slayer training"));
+        candidates.put("Slayer training", Arrays.asList(
+            "Mortimer", "Slayer Master", "Slayer reward point"));
+        candidates.put("Slayer helmet", Arrays.asList(
+            "Mortimer", "Slayer Master", "Slayer reward point"));
+        candidates.put("Mortimer", Arrays.asList(
+            "Slayer Master", "Slayer reward point", "Slayer training"));
         CANDIDATES = Collections.unmodifiableMap(candidates);
     }
 
@@ -49,12 +59,13 @@ final class WikiComparisonExpander
 
     void expand(WikiResult base, Consumer<WikiResult> callback)
     {
-        if (base.getSources().isEmpty())
+        WikiSource primary = base.getPrimarySource();
+        if (primary == null)
         {
             callback.accept(base);
             return;
         }
-        List<String> pages = candidatePages(base.getSources().get(0).getTitle());
+        List<String> pages = candidatePages(primary.getTitle());
         if (pages.isEmpty())
         {
             callback.accept(base);

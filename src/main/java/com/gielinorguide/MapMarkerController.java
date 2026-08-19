@@ -86,6 +86,9 @@ public final class MapMarkerController
     {
         Map<String, Object> data = new HashMap<>();
         data.put("target", target);
+        Map<String, Object> config = new HashMap<>();
+        config.put("postTransports", true);
+        data.put("config", config);
         return data;
     }
 }

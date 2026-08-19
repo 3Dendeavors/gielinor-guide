@@ -69,9 +69,14 @@ public final class PlayerContextProvider
                 List<String> values = new ArrayList<>();
                 for (Skill skill : Skill.values())
                 {
-                    values.add(skill.getName() + " " + client.getRealSkillLevel(skill));
+                    values.add(skill.getName() + " " + client.getRealSkillLevel(skill) +
+                        " (" + client.getSkillExperience(skill) + " XP)");
                 }
                 context.append("- Real skill levels: ").append(String.join(", ", values)).append('\n');
+                context.append("- Combat level: ")
+                    .append(client.getLocalPlayer() == null
+                        ? "unavailable" : client.getLocalPlayer().getCombatLevel())
+                    .append('\n');
             }
             if (quests)
             {

@@ -31,6 +31,7 @@ public final class OpenAiClient
     private final OkHttpClient httpClient;
     private final Gson gson;
     private final OpenAiResponseParser parser;
+    private final GroundedAnswerParser groundedParser;
     private volatile Call activeCall;
 
     public OpenAiClient(OkHttpClient httpClient, Gson gson)
@@ -45,36 +46,78 @@ public final class OpenAiClient
             .build();
         this.gson = gson;
         this.parser = new OpenAiResponseParser(gson);
+        this.groundedParser = new GroundedAnswerParser(gson);
     }
 
     public void createResponse(String apiKey, String model, String instructions,
         List<GuideMessage> messages, Consumer<String> onSuccess, Consumer<GuideApiException> onError)
     {
-        JsonObject requestJson = new JsonObject();
-        requestJson.addProperty("model", model);
-        requestJson.addProperty("instructions", instructions);
-        requestJson.addProperty("store", false);
-        requestJson.addProperty("prompt_cache_key", "gielinor-guide-public-grounding-v1");
-        requestJson.addProperty("max_output_tokens", 700);
-        if (model.startsWith("gpt-5.6-") || model.startsWith("gpt-5.4"))
-        {
-            JsonObject reasoning = new JsonObject();
-            reasoning.addProperty("effort", "low");
-            requestJson.add("reasoning", reasoning);
-        }
-        JsonObject text = new JsonObject();
-        text.addProperty("verbosity", "low");
-        requestJson.add("text", text);
+        createResponse(apiKey, model, instructions, messages, null, onSuccess, onError);
+    }
 
-        JsonArray input = new JsonArray();
-        for (GuideMessage message : messages)
+    void createGroundedResponse(String apiKey, String model, String instructions,
+        List<GuideMessage> messages, EvidenceCatalog evidenceCatalog,
+        Consumer<String> onSuccess, Consumer<GuideApiException> onError)
+    {
+        createResponse(apiKey, model, instructions, messages, evidenceCatalog, onSuccess, onError);
+    }
+
+    void createWikiQueryPlan(String apiKey, String model, List<GuideMessage> messages,
+        Consumer<SemanticWikiQuery> onSuccess, Runnable onFallback)
+    {
+        JsonObject requestJson = buildWikiQueryPlanRequestJson(model, messages);
+        Request request = new Request.Builder()
+            .url(RESPONSES_URL)
+            .header("Authorization", "Bearer " + apiKey)
+            .header("Content-Type", "application/json")
+            .post(RequestBody.create(JSON, gson.toJson(requestJson)))
+            .build();
+        Call call = httpClient.newCall(request);
+        activeCall = call;
+        call.enqueue(new Callback()
         {
-            JsonObject item = new JsonObject();
-            item.addProperty("role", message.getRole().getApiName());
-            item.addProperty("content", message.getText());
-            input.add(item);
-        }
-        requestJson.add("input", input);
+            @Override
+            public void onFailure(Call call, IOException exception)
+            {
+                clearActiveCall(call);
+                if (!call.isCanceled())
+                {
+                    onFallback.run();
+                }
+            }
+
+            @Override
+            public void onResponse(Call call, Response response)
+            {
+                try (ResponseBody body = response.body())
+                {
+                    String responseText = body == null ? "" : body.string();
+                    if (!response.isSuccessful())
+                    {
+                        onFallback.run();
+                        return;
+                    }
+                    onSuccess.accept(SemanticWikiQuery.parse(gson,
+                        parser.parse(responseText)));
+                }
+                catch (IOException | RuntimeException exception)
+                {
+                    onFallback.run();
+                }
+                finally
+                {
+                    clearActiveCall(call);
+                }
+            }
+        });
+    }
+
+    private void createResponse(String apiKey, String model, String instructions,
+        List<GuideMessage> messages, EvidenceCatalog evidenceCatalog,
+        Consumer<String> onSuccess, Consumer<GuideApiException> onError)
+    {
+        JsonObject requestJson = buildRequestJson(model, instructions, messages,
+            evidenceCatalog != null);
 
         Request request = new Request.Builder()
             .url(RESPONSES_URL)
@@ -108,7 +151,9 @@ public final class OpenAiClient
                         onError.accept(new GuideApiException(friendlyHttpError(response.code(), responseText)));
                         return;
                     }
-                    onSuccess.accept(parser.parse(responseText));
+                    String answer = parser.parse(responseText);
+                    onSuccess.accept(evidenceCatalog == null ? answer :
+                        groundedParser.parse(answer, evidenceCatalog));
                 }
                 catch (IOException | RuntimeException exception)
                 {
@@ -120,6 +165,137 @@ public final class OpenAiClient
                 }
             }
         });
+    }
+
+    static JsonObject buildRequestJson(String model, String instructions,
+        List<GuideMessage> messages, boolean grounded)
+    {
+        JsonObject requestJson = new JsonObject();
+        requestJson.addProperty("model", model);
+        requestJson.addProperty("instructions", instructions);
+        requestJson.addProperty("store", false);
+        requestJson.addProperty("prompt_cache_key", "gielinor-guide-public-grounding-v1");
+        requestJson.addProperty("max_output_tokens", 700);
+        if (model.startsWith("gpt-5.6-") || model.startsWith("gpt-5.4"))
+        {
+            JsonObject reasoning = new JsonObject();
+            reasoning.addProperty("effort", "low");
+            requestJson.add("reasoning", reasoning);
+        }
+        JsonObject text = new JsonObject();
+        text.addProperty("verbosity", "low");
+        if (grounded)
+        {
+            text.add("format", groundedFormat());
+        }
+        requestJson.add("text", text);
+
+        JsonArray input = new JsonArray();
+        for (GuideMessage message : messages)
+        {
+            JsonObject item = new JsonObject();
+            item.addProperty("role", message.getRole().getApiName());
+            item.addProperty("content", message.getText());
+            input.add(item);
+        }
+        requestJson.add("input", input);
+        return requestJson;
+    }
+
+    static JsonObject buildWikiQueryPlanRequestJson(String model,
+        List<GuideMessage> messages)
+    {
+        JsonObject request = buildRequestJson(model,
+            "Normalize the latest player message into one concise Old School RuneScape Wiki " +
+                "page title or search subject. Use conversation only to resolve genuine " +
+                "follow-ups. Classify the player's intent as acquisition, purpose, comparison, " +
+                "quest, diary, training, or general. Use diary for an Achievement Diary, one " +
+                "of its tiers, or one or more diary tasks; normalize a named tier as " +
+                "'<Area> Diary#<Easy|Medium|Hard|Elite>'. Acquisition includes any wording whose practical " +
+                "goal is obtaining, making, assembling, or unlocking something. Do not answer " +
+                "the question and do not include search instructions in query.",
+            messages, false);
+        request.addProperty("max_output_tokens", 100);
+        request.addProperty("prompt_cache_key", "gielinor-guide-query-router-v1");
+        request.getAsJsonObject("text").add("format", wikiQueryPlanFormat());
+        return request;
+    }
+
+    private static JsonObject wikiQueryPlanFormat()
+    {
+        JsonObject intent = stringSchema();
+        JsonArray values = new JsonArray();
+        for (String value : new String[]{"acquisition", "purpose", "comparison",
+            "quest", "diary", "training", "general"})
+        {
+            values.add(value);
+        }
+        intent.add("enum", values);
+        JsonObject properties = new JsonObject();
+        properties.add("query", stringSchema());
+        properties.add("intent", intent);
+        JsonObject format = new JsonObject();
+        format.addProperty("type", "json_schema");
+        format.addProperty("name", "wiki_query_plan");
+        format.addProperty("strict", true);
+        format.add("schema", objectSchema(properties, "query", "intent"));
+        return format;
+    }
+
+    private static JsonObject groundedFormat()
+    {
+        JsonObject citationProperties = new JsonObject();
+        citationProperties.add("source_id", stringSchema());
+        citationProperties.add("quote", stringSchema());
+        JsonObject citation = objectSchema(citationProperties, "source_id", "quote");
+
+        JsonObject evidence = new JsonObject();
+        evidence.addProperty("type", "array");
+        evidence.add("items", citation);
+        evidence.addProperty("maxItems", 3);
+
+        JsonObject statementProperties = new JsonObject();
+        statementProperties.add("text", stringSchema());
+        statementProperties.add("evidence", evidence);
+        JsonObject statement = objectSchema(statementProperties, "text", "evidence");
+
+        JsonObject statements = new JsonObject();
+        statements.addProperty("type", "array");
+        statements.add("items", statement);
+        statements.addProperty("minItems", 1);
+        statements.addProperty("maxItems", 8);
+
+        JsonObject rootProperties = new JsonObject();
+        rootProperties.add("statements", statements);
+
+        JsonObject format = new JsonObject();
+        format.addProperty("type", "json_schema");
+        format.addProperty("name", "grounded_guide_answer");
+        format.addProperty("strict", true);
+        format.add("schema", objectSchema(rootProperties, "statements"));
+        return format;
+    }
+
+    private static JsonObject stringSchema()
+    {
+        JsonObject schema = new JsonObject();
+        schema.addProperty("type", "string");
+        return schema;
+    }
+
+    private static JsonObject objectSchema(JsonObject properties, String... requiredNames)
+    {
+        JsonObject schema = new JsonObject();
+        schema.addProperty("type", "object");
+        schema.add("properties", properties);
+        JsonArray required = new JsonArray();
+        for (String name : requiredNames)
+        {
+            required.add(name);
+        }
+        schema.add("required", required);
+        schema.addProperty("additionalProperties", false);
+        return schema;
     }
 
     public void cancel()

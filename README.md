@@ -7,8 +7,9 @@ This plugin is under local development and is **not RuneLite Plugin Hub approved
 ## Features
 
 - Conversation history, multiline input, loading state, clear action, sources, and readable errors.
-- OSRS Wiki grounding with bounded expansion for recipes, item uses, comparisons, quests, and Slayer tasks.
-- Verified map destinations and optional Shortest Path integration; model-generated coordinates are never trusted.
+- OSRS Wiki grounding with bounded expansion for recipes, charging, item uses, comparisons, quests, Achievement Diaries, and Slayer tasks. Topic and page-title checks reject unrelated search results before they can ground an answer.
+- Verified map destinations and optional Shortest Path integration, including Wiki-verified interior Slayer-task targets when the task guide supplies them; model-generated coordinates are never trusted.
+- Quest walkthrough handoff that starts installed Quest Helper and Shortest Path plugins when appropriate. Quest Helper remains authoritative for live steps and must be selected by the player because it exposes no supported command for cross-plugin quest selection.
 - Read-only local checks for selected travel and quest-readiness questions.
 - Optional context for location, skills, completed quests, inventory, equipment, bank, and the active Slayer assignment.
 - Asynchronous Wiki and OpenAI requests that do not block RuneLite's client thread.
@@ -16,6 +17,8 @@ This plugin is under local development and is **not RuneLite Plugin Hub approved
 ## Local installation and testing
 
 Until Plugin Hub approval, use RuneLite's development client:
+
+Run these commands from the project directory containing `gradlew.bat`, not from the root of the drive.
 
 1. Run `TEST_PLUGIN.bat`.
 2. Run `RUN_GIELINOR_GUIDE.bat` and leave its terminal open.
@@ -42,7 +45,9 @@ Example questions:
 - `What skills do I still need for MM2?`
 - `How do I make full crystal armour?`
 - `What is revenant ether used for?`
+- `How can I get more charges for my trident of the swamp?`
 - `Help me finish my Slayer task.`
+- `Walk me through the Varrock hard diary.`
 
 For bank-aware travel, gear, or Slayer advice, enable the relevant context and open the bank once during the current session.
 
@@ -68,7 +73,7 @@ Public, private, and clan chat are never read or transmitted. The plugin also do
 
 ## Map and gameplay safety
 
-Only locally reviewed or independently Wiki-verified destinations can produce trusted map actions. Arbitrary model coordinates are ignored. Shortest Path may display a route when installed and enabled; otherwise Gielinor Guide uses a normal RuneLite world-map marker.
+Only locally reviewed or independently Wiki-verified destinations can produce trusted map actions. Arbitrary model coordinates are ignored. Shortest Path may display a route when installed and enabled; otherwise Gielinor Guide uses a normal RuneLite world-map marker. Gielinor Guide may start installed Quest Helper or Shortest Path plugins for a requested guide, but it does not bypass their supported interfaces or perform their actions itself.
 
 The plugin does not click, move, equip items, fight, switch prayers, or interact with menus. Recommendations remain informational.
 
@@ -93,5 +98,6 @@ Distribution must use the official [RuneLite Plugin Hub](https://github.com/rune
 
 - Wiki structure can change, and some niche pages may not expose enough evidence. The guide should state uncertainty; verify important answers using its source links.
 - Bank advice is unavailable until the bank has been opened during the current session.
-- Slayer guidance depends on an active assignment in the current game state. Multiple valid locations are not automatically reduced to a trusted marker without destination verification.
+- Slayer guidance depends on an active assignment in the current game state. Interior routing requires a usable map target on the resolved Wiki task page; otherwise the guide falls back to a verified location or entrance.
+- Interior travel hazards and protective gear are stated only when the supplied Wiki evidence establishes them. Quest Helper and Shortest Path do not expose every traversed tile or a supported cross-plugin quest-selection command.
 - AI answers can be wrong even when grounded. The plugin provides information, not gameplay automation.

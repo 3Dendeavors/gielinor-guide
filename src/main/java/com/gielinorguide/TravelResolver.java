@@ -74,6 +74,38 @@ public final class TravelResolver
                 "Ourania Teleport",
                 "Verified alternative: use Ourania Teleport and travel south to the Observatory.",
                 "https://oldschool.runescape.wiki/w/Observatory#Transportation")));
+        initial.put("slayer-tower", Arrays.asList(
+            new VerifiedTravelOption(
+                "slayer-tower",
+                "Slayer ring to Slayer Tower",
+                "If you own a charged Slayer ring or Slayer ring (eternal), choose Slayer Tower for a direct teleport. A ring of dueling is a different item and cannot use this teleport.",
+                "https://oldschool.runescape.wiki/w/Slayer_ring#Teleports"),
+            new VerifiedTravelOption(
+                "slayer-tower",
+                "Fairy ring CKS",
+                "Alternative: use fairy ring CKS, then walk a short distance north to the Slayer Tower entrance.",
+                "https://oldschool.runescape.wiki/w/Slayer_Tower#Transportation"),
+            new VerifiedTravelOption(
+                "slayer-tower",
+                "Salve Graveyard Teleport",
+                "Alternative on the Arceuus spellbook: Salve Graveyard Teleport lands just south of the tower; walk north to the entrance.",
+                "https://oldschool.runescape.wiki/w/Slayer_Tower#Transportation")));
+        initial.put("stronghold-slayer-cave", Arrays.asList(
+            new VerifiedTravelOption(
+                "stronghold-slayer-cave",
+                "Slayer ring to Stronghold Slayer Cave",
+                "If you own a charged Slayer ring or Slayer ring (eternal), teleport directly to the cave entrance beside Nieve. A ring of dueling cannot use this teleport.",
+                "https://oldschool.runescape.wiki/w/Stronghold_Slayer_Cave#Transportation"),
+            new VerifiedTravelOption(
+                "stronghold-slayer-cave",
+                "Spirit tree to Tree Gnome Stronghold",
+                "Use a spirit tree to Tree Gnome Stronghold, then run south-west from the spirit tree to Nieve and the cave entrance.",
+                "https://oldschool.runescape.wiki/w/Stronghold_Slayer_Cave#Transportation"),
+            new VerifiedTravelOption(
+                "stronghold-slayer-cave",
+                "Royal seed pod to Grand Tree",
+                "Alternative: use a royal seed pod to the Grand Tree, exit, then run south-west to Nieve and the cave entrance.",
+                "https://oldschool.runescape.wiki/w/Stronghold_Slayer_Cave#Transportation")));
         initial.put("corporeal-beast", Collections.singletonList(
             new VerifiedTravelOption(
                 "corporeal-beast",

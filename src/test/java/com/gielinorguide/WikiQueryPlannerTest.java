@@ -23,6 +23,25 @@ public class WikiQueryPlannerTest
     {
         assertEquals("Soulreaper axe", WikiQueryPlanner.plan("how to get soul reaper axe?"));
         assertEquals("Hellcat", WikiQueryPlanner.plan("how can I obtain a hellcat in OSRS?"));
+        assertEquals("Emberlight", WikiQueryPlanner.plan("walk me through getting emberlight."));
+        assertTrue(WikiQueryPlanner.isAcquisitionQuestion(
+            "walk me through getting emberlight."));
+        assertTrue(WikiQueryPlanner.isGoalWalkthroughQuestion(
+            "walk me through getting emberlight."));
+    }
+
+    @Test
+    public void targetsTheItemForChargingQuestions()
+    {
+        assertEquals("trident of the swamp", WikiQueryPlanner.plan(
+            "how can i get more charges for my trident of the swamp"));
+        assertEquals("trident of the swamp", WikiQueryPlanner.plan(
+            "how do I recharge my trident of the swamp?"));
+        assertTrue(WikiQueryPlanner.isChargingQuestion(
+            "what do I need to recharge my trident of the swamp?"));
+        assertFalse(WikiQueryPlanner.needsSemanticPlanning(
+            "how can i get more charges for my trident of the swamp",
+            "Trident of the swamp"));
     }
 
     @Test
@@ -57,5 +76,70 @@ public class WikiQueryPlannerTest
             WikiQueryPlanner.plan("what do i need for at first light quest"));
         assertTrue(WikiQueryPlanner.isQuestRequirementQuestion(
             "what do i need for at first light quest"));
+    }
+
+    @Test
+    public void recognizesQuestWalkthroughsWithoutTreatingTrainingAsQuestFollowUp()
+    {
+        assertTrue(WikiQueryPlanner.isQuestWalkthroughQuestion(
+            "lets do while guthix sleeps quest", "While Guthix Sleeps"));
+        assertTrue(WikiQueryPlanner.isQuestWalkthroughQuestion(
+            "walk me through monkey madness 2", "Monkey Madness II"));
+        assertFalse(WikiQueryPlanner.isQuestWalkthroughQuestion(
+            "how should i level firemaking", "Firemaking training"));
+        assertTrue(WikiQueryPlanner.isSkillTrainingQuestion(
+            "how should i level firemaking"));
+        assertEquals("Cook's Assistant",
+            WikiQueryPlanner.plan("walk me through Cook's Assistant quest"));
+        assertTrue(WikiQueryPlanner.isQuestWalkthroughQuestion(
+            "walk me through Cook's Assistant quest", "Cook's Assistant"));
+    }
+
+    @Test
+    public void recognizesAllSlayerProgressionEvidencePages()
+    {
+        assertTrue(WikiQueryPlanner.isSlayerProgressionQuery("Slayer Master"));
+        assertTrue(WikiQueryPlanner.isSlayerProgressionQuery("Slayer reward point"));
+        assertTrue(WikiQueryPlanner.isSlayerProgressionQuery("Slayer training"));
+        assertTrue(WikiQueryPlanner.isSlayerProgressionQuery("Slayer helmet"));
+        assertTrue(WikiQueryPlanner.isSlayerProgressionQuery("Mortimer"));
+        assertFalse(WikiQueryPlanner.isSlayerProgressionQuery("Slayer task/Aberrant spectres"));
+    }
+
+    @Test
+    public void sendsOnlyUnclassifiedWordingToSemanticFallback()
+    {
+        assertTrue(WikiQueryPlanner.needsSemanticPlanning(
+            "I could really use a hand working toward Emberlight", "Emberlight"));
+        assertFalse(WikiQueryPlanner.needsSemanticPlanning(
+            "walk me through getting Emberlight", "Emberlight"));
+        assertFalse(WikiQueryPlanner.needsSemanticPlanning(
+            "help me with my slayer task", "Slayer task/Earth Warriors"));
+        assertTrue(WikiQueryPlanner.isSemanticQuerySupportedByQuestion(
+            "I could really use a hand working toward Emberlight", "Emberlight"));
+        assertFalse(WikiQueryPlanner.isSemanticQuerySupportedByQuestion(
+            "how do I add charges to my trident of the swamp",
+            "Demonic Pacts League/Areas/Varlamore"));
+    }
+
+    @Test
+    public void recognizesAchievementDiaryGoalsAndTaskSets()
+    {
+        assertEquals("Varrock Diary#Hard",
+            WikiQueryPlanner.plan("walk me through the Varrock hard diary"));
+        assertEquals("Lumbridge & Draynor Diary#Elite",
+            WikiQueryPlanner.plan("help me do the Lumbridge elite tasks"));
+        assertEquals("Achievement Diary",
+            WikiQueryPlanner.plan("which achievement diary should I work on?"));
+        assertTrue(WikiQueryPlanner.isAchievementDiaryWalkthroughQuestion(
+            "help me with the Varrock hard tasks", "Varrock Diary#Hard"));
+        assertEquals("Varrock Hard",
+            WikiQueryPlanner.achievementDiaryHelperName("Varrock Diary#Hard"));
+        assertFalse(WikiQueryPlanner.needsSemanticPlanning(
+            "walk me through the Varrock hard diary", "Varrock Diary#Hard"));
+        assertTrue(WikiQueryPlanner.needsSemanticPlanning(
+            "help me with this diary task", "help me with this diary task"));
+        assertTrue(WikiQueryPlanner.isReferentialFollowUp(
+            "walk me through this diary task"));
     }
 }

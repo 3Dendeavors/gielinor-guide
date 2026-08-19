@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -103,6 +104,20 @@ public final class LocationResolver
             "The OSRS Wiki map verifies the Observatory at 2441, 3162, plane 0. Its transportation section recommends a ring of dueling to Castle Wars then going north, or Ourania Teleport then going south.",
             "https://oldschool.runescape.wiki/w/Observatory"));
         add(initial, new VerifiedLocation(
+            "slayer-tower",
+            "Slayer Tower",
+            Arrays.asList("slayer tower", "morytania slayer tower", "viggora's folly"),
+            new WorldPoint(3421, 3537, 0),
+            "The OSRS Wiki Slayer ring teleport table verifies 3421, 3537 beside the main Slayer Tower entrance. The tower is north-west of Canifis. A ring of dueling is not a Slayer ring and does not teleport here.",
+            "https://oldschool.runescape.wiki/w/Slayer_ring#Teleports"));
+        add(initial, new VerifiedLocation(
+            "stronghold-slayer-cave",
+            "Stronghold Slayer Cave",
+            Arrays.asList("stronghold slayer cave", "stronghold slayer dungeon", "nieve's cave", "nieve cave"),
+            new WorldPoint(2428, 3425, 0),
+            "The OSRS Wiki transportation map verifies the cave entrance at 2428, 3425 beside Nieve, south-west of the Tree Gnome Stronghold spirit tree. A ring of dueling does not teleport here.",
+            "https://oldschool.runescape.wiki/w/Stronghold_Slayer_Cave#Transportation"));
+        add(initial, new VerifiedLocation(
             "corporeal-beast",
             "Corporeal Beast",
             Arrays.asList("corporeal beast", "corp beast", "corp", "corporal beast"),
@@ -130,20 +145,25 @@ public final class LocationResolver
     public List<VerifiedLocation> resolveMentions(String text)
     {
         Map<String, VerifiedLocation> resolved = new LinkedHashMap<>();
+        Map<String, Integer> positions = new LinkedHashMap<>();
         String normalized = normalize(text);
         for (VerifiedLocation location : locations.values())
         {
-            if (containsPhrase(normalized, normalize(location.getName())))
+            int position = phraseIndex(normalized, normalize(location.getName()));
+            if (position >= 0)
             {
                 resolved.put(location.getId(), location);
-                continue;
+                positions.put(location.getId(), position);
             }
             for (String alias : location.getAliases())
             {
-                if (containsPhrase(normalized, normalize(alias)))
+                int aliasPosition = phraseIndex(normalized, normalize(alias));
+                if (aliasPosition >= 0 &&
+                    (!positions.containsKey(location.getId()) ||
+                        aliasPosition < positions.get(location.getId())))
                 {
                     resolved.put(location.getId(), location);
-                    break;
+                    positions.put(location.getId(), aliasPosition);
                 }
             }
         }
@@ -161,7 +181,9 @@ public final class LocationResolver
                 }
             }
         }
-        return new ArrayList<>(resolved.values());
+        List<VerifiedLocation> ordered = new ArrayList<>(resolved.values());
+        ordered.sort(Comparator.comparingInt(location -> positions.get(location.getId())));
+        return ordered;
     }
 
     public List<VerifiedLocation> resolveForResponse(String question, String answer,
@@ -172,7 +194,7 @@ public final class LocationResolver
         // context. Those are not necessarily the player's requested destination.
         // Only turn answer text into route actions when the user actually asked
         // for navigation; explicit place names in the question remain eligible.
-        if (isNavigationIntent(question))
+        if (isNavigationIntent(question) || isSlayerTaskIntent(question))
         {
             addAll(resolved, resolveMentions(answer));
         }
@@ -219,6 +241,13 @@ public final class LocationResolver
             "fastest way to", "quickest way to", "shortest way to");
     }
 
+    private static boolean isSlayerTaskIntent(String question)
+    {
+        String q = normalize(question);
+        return containsAny(q, "slayer task", "slayer assignment", "my task",
+            "current task", "finish my task", "do my task");
+    }
+
     public String asGroundingText()
     {
         StringBuilder result = new StringBuilder();
@@ -255,8 +284,19 @@ public final class LocationResolver
 
     private static boolean containsPhrase(String text, String phrase)
     {
-        return Pattern.compile("(^|[^a-z0-9])" + Pattern.quote(phrase) + "([^a-z0-9]|$)")
-            .matcher(text).find();
+        return phraseIndex(text, phrase) >= 0;
+    }
+
+    private static int phraseIndex(String text, String phrase)
+    {
+        java.util.regex.Matcher matcher =
+            Pattern.compile("(^|[^a-z0-9])" + Pattern.quote(phrase) + "([^a-z0-9]|$)")
+                .matcher(text);
+        if (matcher.find())
+        {
+            return matcher.start() + matcher.group(1).length();
+        }
+        return -1;
     }
 
     private static String normalize(String text)

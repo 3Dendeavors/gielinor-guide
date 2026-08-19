@@ -22,4 +22,33 @@ public class WikiComparisonExpanderTest
     {
         assertTrue(WikiComparisonExpander.candidatePages("Something unknown").isEmpty());
     }
+
+    @Test
+    public void slayerPlanningUsesComplementaryComparisonEvidence()
+    {
+        List<String> masterCandidates =
+            WikiComparisonExpander.candidatePages("Slayer Master");
+        assertTrue(masterCandidates.contains("Slayer reward point"));
+        assertTrue(masterCandidates.contains("Slayer training"));
+        assertTrue(masterCandidates.contains("Mortimer"));
+
+        List<String> pointCandidates =
+            WikiComparisonExpander.candidatePages("Slayer reward point");
+        assertTrue(pointCandidates.contains("Slayer Master"));
+        assertTrue(pointCandidates.contains("Slayer training"));
+        assertTrue(pointCandidates.contains("Mortimer"));
+
+        List<String> trainingCandidates =
+            WikiComparisonExpander.candidatePages("Slayer training");
+        assertTrue(trainingCandidates.contains("Mortimer"));
+
+        List<String> helmetCandidates =
+            WikiComparisonExpander.candidatePages("Slayer helmet");
+        assertTrue(helmetCandidates.contains("Slayer reward point"));
+
+        List<String> mortimerCandidates =
+            WikiComparisonExpander.candidatePages("Mortimer");
+        assertTrue(mortimerCandidates.contains("Slayer Master"));
+        assertTrue(mortimerCandidates.contains("Slayer training"));
+    }
 }

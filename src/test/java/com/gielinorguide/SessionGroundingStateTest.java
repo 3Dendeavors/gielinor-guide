@@ -18,9 +18,12 @@ public class SessionGroundingStateTest
             "Materials include four boss components.")), true);
         state.remember(recipe);
 
-        assertSame(recipe, state.forFollowUp("okay, how do i get those pieces?"));
-        assertSame(recipe, state.forFollowUp("where does each one come from?"));
-        assertNull(state.forFollowUp("how do i get a dragon scimitar?"));
+        assertSame(recipe, state.forFollowUp("okay, how do i get those pieces?", false));
+        assertSame(recipe, state.forFollowUp("where does each one come from?", false));
+        assertSame(recipe, state.forFollowUp("which should i work on first?", false));
+        assertSame(recipe, state.forFollowUp("what should i do next?", false));
+        assertNull(state.forFollowUp("how do i get a dragon scimitar?", false));
+        assertNull(state.forFollowUp("how should i level firemaking?", false));
     }
 
     @Test
@@ -30,6 +33,16 @@ public class SessionGroundingStateTest
         state.remember(new WikiResult(Collections.singletonList(new WikiSource(
             "Item", "https://example.invalid/item", "Verified.")), true));
         state.clear();
-        assertNull(state.forFollowUp("how do i get those?"));
+        assertNull(state.forFollowUp("how do i get those?", false));
+    }
+
+    @Test
+    public void explicitTargetNeverReusesUnrelatedGrounding()
+    {
+        SessionGroundingState state = new SessionGroundingState();
+        state.remember(new WikiResult(Collections.singletonList(new WikiSource(
+            "Herb", "https://oldschool.runescape.wiki/w/Herb", "Herb evidence.")), true));
+
+        assertNull(state.forFollowUp("best way to kill them?", true));
     }
 }

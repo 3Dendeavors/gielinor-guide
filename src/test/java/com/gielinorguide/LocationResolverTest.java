@@ -44,6 +44,10 @@ public class LocationResolverTest
             resolver.byId("nightmare-zone").getWorldPoint());
         assertEquals(new WorldPoint(2441, 3162, 0),
             resolver.byId("observatory").getWorldPoint());
+        assertEquals(new WorldPoint(3421, 3537, 0),
+            resolver.byId("slayer-tower").getWorldPoint());
+        assertEquals(new WorldPoint(2428, 3425, 0),
+            resolver.byId("stronghold-slayer-cave").getWorldPoint());
         assertEquals(new WorldPoint(3203, 3681, 0),
             resolver.byId("corporeal-beast").getWorldPoint());
     }
@@ -103,5 +107,17 @@ public class LocationResolverTest
             Collections.emptyList());
         assertEquals(1, result.size());
         assertEquals("observatory", result.get(0).getId());
+    }
+
+    @Test
+    public void slayerAnswerCreatesRouteForRecommendedVerifiedLocation()
+    {
+        List<VerifiedLocation> result = resolver.resolveForResponse(
+            "Help me do my Slayer task",
+            "For the fastest option, go to Stronghold Slayer Cave. Slayer Tower is slower.",
+            Collections.emptyList());
+        assertEquals(2, result.size());
+        assertEquals("stronghold-slayer-cave", result.get(0).getId());
+        assertEquals("slayer-tower", result.get(1).getId());
     }
 }

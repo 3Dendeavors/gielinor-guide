@@ -7,11 +7,19 @@ import java.util.List;
 public final class WikiResult
 {
     private final List<WikiSource> sources;
+    private final List<VerifiedLocation> destinations;
     private final boolean available;
 
     public WikiResult(List<WikiSource> sources, boolean available)
     {
+        this(sources, available, Collections.emptyList());
+    }
+
+    public WikiResult(List<WikiSource> sources, boolean available,
+        List<VerifiedLocation> destinations)
+    {
         this.sources = Collections.unmodifiableList(new ArrayList<>(sources));
+        this.destinations = Collections.unmodifiableList(new ArrayList<>(destinations));
         this.available = available;
     }
 
@@ -23,6 +31,17 @@ public final class WikiResult
     public List<WikiSource> getSources()
     {
         return sources;
+    }
+
+    public List<VerifiedLocation> getDestinations()
+    {
+        return destinations;
+    }
+
+    /** The canonical page returned by MediaWiki, after redirects are resolved. */
+    public WikiSource getPrimarySource()
+    {
+        return sources.isEmpty() ? null : sources.get(0);
     }
 
     public boolean isAvailable()

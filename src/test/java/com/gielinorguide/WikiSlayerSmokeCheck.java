@@ -1,6 +1,7 @@
 package com.gielinorguide;
 
 import com.google.gson.Gson;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -44,7 +45,30 @@ public final class WikiSlayerSmokeCheck
         require(excerpt, "Stronghold Slayer Cave");
         require(excerpt, "Location Comparison");
         require(excerpt, "Safespottable");
-        System.out.println("Verified Slayer protection, combat, and location comparison without using OpenAI.");
+        require(excerpt, "elemental weakness");
+        require(excerpt, "Air");
+        require(excerpt, "Slayer ring");
+        require(excerpt, "transportation");
+        LocationResolver locationResolver = new LocationResolver();
+        List<VerifiedLocation> destinations =
+            locationResolver.resolveMentions(result.asGroundingText());
+        SlayerAnswerGuard.Result guarded = new SlayerAnswerGuard(
+            locationResolver, new TravelResolver()).enforce(
+            "I couldn't verify their location, weaknesses, or route, so I won't guess.",
+            "- Equipment: Nose peg, Trident of the swamp\n" +
+                "- Task: Aberrant Spectres\n- Remaining: 10\n" +
+                "- Assigned area: none specified by RuneLite",
+            result, destinations);
+        require(guarded.getAnswer(), "Slayer Tower");
+        require(guarded.getAnswer(), "From Canifis");
+        require(guarded.getAnswer(), "61 Agility spiked chain");
+        require(guarded.getAnswer(), "Air (50%)");
+        require(guarded.getAnswer(), "Protect from Magic");
+        if (guarded.getDestinations().isEmpty())
+        {
+            throw new IllegalStateException("Slayer fallback did not provide a route target");
+        }
+        System.out.println("Verified Slayer protection, weakness, location comparison, and travel guidance without using OpenAI.");
     }
 
     private static void require(String excerpt, String expected)
