@@ -1,0 +1,11 @@
+.gradle/
+build/
+out/
+.idea/
+*.iml
+*.class
+*.log
+.env
+.env.*
+*.local
+secrets/
