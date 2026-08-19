@@ -17,13 +17,26 @@ public final class WikiAcquisitionSmokeCheck
 
     public static void main(String[] args) throws Exception
     {
-        WikiClient client = new WikiClient(new OkHttpClient(), new Gson());
+        OkHttpClient httpClient = new OkHttpClient();
+        try
+        {
+            run(httpClient);
+        }
+        finally
+        {
+            LiveWikiCheckSupport.close(httpClient);
+        }
+    }
+
+    private static void run(OkHttpClient httpClient) throws Exception
+    {
+        WikiClient client = new WikiClient(httpClient, new Gson());
         Map<String, String> excerpts = fetch(client, "Soulreaper axe");
         requireContains(excerpts, "Soulreaper axe - Creation", "Leviathan's lure");
         requireContains(excerpts, "Leviathan's lure", "The Leviathan");
         requireContains(excerpts, "Siren's staff", "The Whisperer");
         requireContains(excerpts, "Executioner's axe head", "Vardorvis");
-        requireContains(excerpts, "Eye of the duke", "Duke Sucellus");
+        requireContains(excerpts, "Eye of the Duke", "Duke Sucellus");
 
         excerpts = fetch(client, "Crystal armour seed");
         requireContains(excerpts, "Crystal armour seed - goal details", "Crystal body");

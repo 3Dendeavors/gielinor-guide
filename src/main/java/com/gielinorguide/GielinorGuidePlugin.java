@@ -456,60 +456,31 @@ public final class GielinorGuidePlugin extends Plugin
 
     private String prepareQuestIntegrations(String questTitle)
     {
-        String shortestPath = activatePlugin("Shortest Path");
-        if (isPluginInstalled("Quest Helper") &&
-            ("active".equals(shortestPath) || "started".equals(shortestPath)))
-        {
-            configManager.setConfiguration("questhelper", "useShortestPath", true);
-        }
-        String questHelper = activatePlugin("Quest Helper");
-        panel.setStatus("Preparing Quest Helper and Shortest Path...");
+        String shortestPath = pluginStatus("Shortest Path");
+        String questHelper = pluginStatus("Quest Helper");
+        panel.setStatus("Checking Quest Helper and Shortest Path...");
         String selection = questTitle == null || questTitle.trim().isEmpty()
             ? "If the verified evidence establishes a prerequisite quest, tell the player to " +
                 "open the Quest Helper sidebar and select that quest by name."
             : "Tell the player to open the Quest Helper sidebar and select " + questTitle + ".";
         return "RuneLite Quest Helper integration (local, authoritative): Quest Helper is " +
             questHelper + "; Shortest Path is " + shortestPath + ". " +
+            "Gielinor Guide does not enable either plugin or change their settings. " +
+            "If an integration is installed but disabled, tell the player to enable it manually. " +
             "There is no supported cross-plugin command to select a specific Quest Helper. " +
             selection + " Do not claim it was selected. Once selected, Quest Helper owns the live current " +
-            "step and map highlights. Gielinor Guide enabled Quest Helper's Shortest Path " +
-            "setting when both plugins were available, so do not ask the player to configure it. " +
+            "step and map highlights. The player may enable Quest Helper's Shortest Path " +
+            "setting if they want Quest Helper to use it. " +
             "Shortest Path cannot display a route until a specific current step has a verified destination.";
     }
 
-    private boolean isPluginInstalled(String pluginName)
+    private String pluginStatus(String pluginName)
     {
         for (Plugin candidate : pluginManager.getPlugins())
         {
             if (pluginName.equalsIgnoreCase(candidate.getName()))
             {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private String activatePlugin(String pluginName)
-    {
-        for (Plugin candidate : pluginManager.getPlugins())
-        {
-            if (!pluginName.equalsIgnoreCase(candidate.getName()))
-            {
-                continue;
-            }
-            if (pluginManager.isPluginActive(candidate))
-            {
-                return "active";
-            }
-            try
-            {
-                pluginManager.setPluginEnabled(candidate, true);
-                pluginManager.startPlugin(candidate);
-                return pluginManager.isPluginActive(candidate) ? "started" : "installed but disabled";
-            }
-            catch (Exception exception)
-            {
-                return "installed but could not be started";
+                return pluginManager.isPluginActive(candidate) ? "active" : "installed but disabled";
             }
         }
         return "not installed";

@@ -17,7 +17,20 @@ public final class WikiQuestRequirementSmokeCheck
 
     public static void main(String[] args) throws Exception
     {
-        WikiClient client = new WikiClient(new OkHttpClient(), new Gson());
+        OkHttpClient httpClient = new OkHttpClient();
+        try
+        {
+            run(httpClient);
+        }
+        finally
+        {
+            LiveWikiCheckSupport.close(httpClient);
+        }
+    }
+
+    private static void run(OkHttpClient httpClient) throws Exception
+    {
+        WikiClient client = new WikiClient(httpClient, new Gson());
         Map<String, String> excerpts = fetch(client, "At First Light");
         requireContains(excerpts, "At First Light - Requirements", "46 Hunter");
         requireContains(excerpts, "At First Light - Requirements", "30 Herblore");

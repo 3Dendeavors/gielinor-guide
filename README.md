@@ -9,7 +9,7 @@ This plugin is under local development and is **not RuneLite Plugin Hub approved
 - Conversation history, multiline input, loading state, clear action, sources, and readable errors.
 - OSRS Wiki grounding with bounded expansion for recipes, charging, item uses, comparisons, quests, Achievement Diaries, and Slayer tasks. Topic and page-title checks reject unrelated search results before they can ground an answer.
 - Verified map destinations and optional Shortest Path integration, including Wiki-verified interior Slayer-task targets that are reapplied after cave or dungeon map transitions; model-generated coordinates are never trusted.
-- Quest and Achievement Diary preparation compares verified blockers with the account, loads training evidence for missing skills, and defers the exact Quest Helper handoff until the player is ready. Quest Helper and Shortest Path then own live completion, steps, highlights, and routes; the player must make the final helper selection because Quest Helper exposes no supported cross-plugin selection command.
+- Quest and Achievement Diary preparation compares verified blockers with the account, loads training evidence for missing skills, and defers the exact Quest Helper handoff until the player is ready. Quest Helper and Shortest Path then own live completion, steps, highlights, and routes; the player enables those plugins and makes the final helper selection because Quest Helper exposes no supported cross-plugin selection command.
 - Read-only local checks for selected travel and quest-readiness questions.
 - Optional context for location, skills, completed quests, inventory, equipment, bank, and the active Slayer assignment.
 - Asynchronous Wiki and OpenAI requests that do not block RuneLite's client thread.
@@ -73,7 +73,7 @@ Public, private, and clan chat are never read or transmitted. The plugin also do
 
 ## Map and gameplay safety
 
-Only locally reviewed or independently Wiki-verified destinations can produce trusted map actions. Arbitrary model coordinates are ignored. Shortest Path may display a route when installed and enabled; otherwise Gielinor Guide uses a normal RuneLite world-map marker. Gielinor Guide may start installed Quest Helper or Shortest Path plugins for a requested guide, but it does not bypass their supported interfaces or perform their actions itself.
+Only locally reviewed or independently Wiki-verified destinations can produce trusted map actions. Arbitrary model coordinates are ignored. Shortest Path may display a route when installed and enabled; otherwise Gielinor Guide uses a normal RuneLite world-map marker. Gielinor Guide detects Quest Helper and Shortest Path but never enables them or changes their settings.
 
 The plugin does not click, move, equip items, fight, switch prayers, or interact with menus. Recommendations remain informational.
 

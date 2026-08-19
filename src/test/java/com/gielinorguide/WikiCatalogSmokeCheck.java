@@ -32,19 +32,26 @@ public final class WikiCatalogSmokeCheck
         OkHttpClient client = new OkHttpClient();
         Gson gson = new Gson();
 
-        for (int start = 0; start < allPages.size(); start += BATCH_SIZE)
+        try
         {
-            int end = Math.min(start + BATCH_SIZE, allPages.size());
-            checkBatch(client, gson, allPages.subList(start, end), failures);
-        }
+            for (int start = 0; start < allPages.size(); start += BATCH_SIZE)
+            {
+                int end = Math.min(start + BATCH_SIZE, allPages.size());
+                checkBatch(client, gson, allPages.subList(start, end), failures);
+            }
 
-        if (!failures.isEmpty())
-        {
-            throw new IllegalStateException("Wiki catalog pages missing or empty: " +
-                String.join(", ", failures));
+            if (!failures.isEmpty())
+            {
+                throw new IllegalStateException("Wiki catalog pages missing or empty: " +
+                    String.join(", ", failures));
+            }
+            System.out.println("Verified " + allPages.size() +
+                " canonical OSRS Wiki pages without using OpenAI.");
         }
-        System.out.println("Verified " + allPages.size() +
-            " canonical OSRS Wiki pages without using OpenAI.");
+        finally
+        {
+            LiveWikiCheckSupport.close(client);
+        }
     }
 
     private static void checkBatch(OkHttpClient client, Gson gson, List<String> pages,

@@ -10,7 +10,7 @@ public interface GielinorGuideConfig extends Config
 {
     String GROUP = "gielinor-guide";
     String PLAYER_CONTEXT_SECTION = "playerContext";
-    String THIRD_PARTY_WARNING = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers";
+    String THIRD_PARTY_WARNING = "Sends OSRS Wiki search queries to the OSRS Wiki and sends your questions, conversation history, retrieved Wiki excerpts, and any player context you separately enable to OpenAI. These third-party services are not controlled or verified by RuneLite developers.";
 
     @ConfigSection(
         name = "Optional player context",
@@ -22,7 +22,7 @@ public interface GielinorGuideConfig extends Config
     @ConfigItem(
         keyName = "enableExternalRequests",
         name = "Enable external requests",
-        description = "Required opt-in. Sends each question to the OSRS Wiki search API, then sends the question, Wiki excerpts, conversation history, and any enabled player context to OpenAI.",
+        description = "Required opt-in. Sends search queries to the OSRS Wiki, then sends the question, Wiki excerpts, conversation history, and any separately enabled player context to OpenAI.",
         warning = THIRD_PARTY_WARNING,
         position = 0
     )

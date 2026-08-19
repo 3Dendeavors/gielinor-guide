@@ -17,9 +17,22 @@ public final class WikiComparisonSmokeCheck
 
     public static void main(String[] args) throws Exception
     {
+        OkHttpClient httpClient = new OkHttpClient();
+        try
+        {
+            run(httpClient);
+        }
+        finally
+        {
+            LiveWikiCheckSupport.close(httpClient);
+        }
+    }
+
+    private static void run(OkHttpClient httpClient) throws Exception
+    {
         CountDownLatch done = new CountDownLatch(1);
         AtomicReference<WikiResult> resultRef = new AtomicReference<>();
-        WikiClient client = new WikiClient(new OkHttpClient(), new Gson());
+        WikiClient client = new WikiClient(httpClient, new Gson());
         client.search("Pet", false, false, true, result ->
         {
             resultRef.set(result);
