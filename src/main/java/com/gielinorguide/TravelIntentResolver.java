@@ -53,6 +53,8 @@ public final class TravelIntentResolver
         return normalized.contains("get there") || normalized.contains("go there") ||
             normalized.contains("route there") || normalized.contains("directions there") ||
             normalized.contains("fastest way there") || normalized.contains("take me there") ||
+            (normalized.contains("shortest path") &&
+                normalized.matches(".*\\b(?:mark|route|navigate|use|set)\\b.*\\b(?:it|that|this)\\b.*")) ||
             normalized.matches("^(?:(?:what s|whats|what is|show me|give me) )?" +
                 "(?:(?:the|teh) )?(?:route|directions|path)(?: from here)?$");
     }
@@ -68,6 +70,15 @@ public final class TravelIntentResolver
         return normalized.startsWith("where ") ||
             normalized.matches(".*\\bhow (?:do|can|should) i (?:get to|reach|travel to)\\b.*") ||
             normalized.matches(".*\\b(?:what|which) (?:place|location|route)\\b.*");
+    }
+
+    public boolean shouldUseShortestPath(String question)
+    {
+        return isDestinationSeeking(question) ||
+            WikiQueryPlanner.isAccessQuestion(question) ||
+            WikiQueryPlanner.isAcquisitionQuestion(question) ||
+            WikiQueryPlanner.isGoalAssistanceQuestion(question) ||
+            WikiQueryPlanner.isGoalWalkthroughQuestion(question);
     }
 
     private static boolean isPronoun(String destination)

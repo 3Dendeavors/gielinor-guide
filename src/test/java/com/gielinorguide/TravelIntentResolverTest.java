@@ -41,9 +41,27 @@ public class TravelIntentResolverTest
         assertFalse(resolver.extractDestination("what's the fastest way there?").isPresent());
         org.junit.Assert.assertTrue(resolver.isTravelFollowUp("what's the fastest way there?"));
         org.junit.Assert.assertTrue(resolver.isTravelFollowUp("whats teh route?"));
+        org.junit.Assert.assertTrue(resolver.isTravelFollowUp(
+            "can you mark it for shortest path"));
         org.junit.Assert.assertTrue(resolver.isDestinationSeeking(
             "where do i go for the giant champion scroll"));
         org.junit.Assert.assertTrue(resolver.isDestinationSeeking(
             "where can i fight that monster"));
+    }
+
+    @Test
+    public void usesShortestPathForActionableQuestionsOnly()
+    {
+        org.junit.Assert.assertTrue(resolver.shouldUseShortestPath(
+            "how do i get a skavid map"));
+        org.junit.Assert.assertTrue(resolver.shouldUseShortestPath(
+            "help me obtain emberlight"));
+        org.junit.Assert.assertTrue(resolver.shouldUseShortestPath(
+            "walk me through getting a fire cape"));
+        org.junit.Assert.assertTrue(resolver.shouldUseShortestPath(
+            "how do i access the slayer tower"));
+
+        assertFalse(resolver.shouldUseShortestPath("what are ancient shards for"));
+        assertFalse(resolver.shouldUseShortestPath("what does protect from magic do"));
     }
 }

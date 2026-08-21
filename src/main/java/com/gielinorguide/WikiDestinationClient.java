@@ -36,6 +36,8 @@ public final class WikiDestinationClient
         "(?:^|\\|)\\s*(\\d{4,5})\\s*,\\s*(\\d{4,5})(?=\\s*(?:,|\\||}|$))");
     private static final Pattern PRIMARY_MAP_ASSIGNMENT = Pattern.compile(
         "(?is)\\|\\s*map\\s*=\\s*\\{\\{\\s*(?:ocean\\s+)?map\\b");
+    private static final Pattern ENTRANCE_MAP_CUE = Pattern.compile(
+        "(?i)\\b(?:entrance|entry|trapdoor)\\b");
     private static final Pattern TRAVEL_SECTION = Pattern.compile(
         "(?ims)^==\\s*(?:transportation|getting there|location)\\s*==\\s*(.*?)(?=^==[^=].*?==\\s*$|\\z)");
     private static final Pattern WIKI_LINK = Pattern.compile(
@@ -43,6 +45,7 @@ public final class WikiDestinationClient
     private static final int MAX_TRAVEL_GUIDANCE_LENGTH = 3500;
     private static final int MAX_SOURCE_PAGES = 4;
     private static final int MAX_DESTINATION_CANDIDATES = 8;
+    private static final int UNDERGROUND_REGION_Y = 6400;
     private final OkHttpClient httpClient;
     private final Gson gson;
     private final Map<String, VerifiedLocation> verifiedCache = new ConcurrentHashMap<>();
@@ -325,8 +328,15 @@ public final class WikiDestinationClient
             {
                 guidance += " Wiki travel guidance: " + travelGuidance;
             }
+            WorldPoint routePoint = routeMapPoint(wikiText, point);
+            if (!routePoint.equals(point))
+            {
+                guidance += " A separate Wiki entrance map verifies the Shortest Path " +
+                    "handoff at " + routePoint.getX() + ", " + routePoint.getY() +
+                    ", plane " + routePoint.getPlane() + ".";
+            }
             best = new VerifiedLocation("wiki-" + normalize(title).replace(' ', '-'), title,
-                Collections.singletonList(candidate), point, guidance, sourceUrl);
+                Collections.singletonList(candidate), point, routePoint, guidance, sourceUrl);
             bestPriority = priority;
         }
         return best;
@@ -361,8 +371,15 @@ public final class WikiDestinationClient
         {
             guidance += " Wiki travel guidance: " + travelGuidance;
         }
+        WorldPoint routePoint = routeMapPoint(wikiText, point);
+        if (!routePoint.equals(point))
+        {
+            guidance += " A separate Wiki entrance map verifies the Shortest Path handoff at " +
+                routePoint.getX() + ", " + routePoint.getY() + ", plane " +
+                routePoint.getPlane() + ".";
+        }
         return new VerifiedLocation("wiki-" + normalize(title).replace(' ', '-'), title,
-            Collections.singletonList(destinationQuery), point, guidance, sourceUrl);
+            Collections.singletonList(destinationQuery), point, routePoint, guidance, sourceUrl);
     }
 
     private static JsonObject selectPage(String destinationQuery, JsonArray pages)
@@ -509,6 +526,107 @@ public final class WikiDestinationClient
         collectMapPoints(wikiText, "{{Map", points);
         collectMapPoints(wikiText, "{{Ocean map", points);
         return points.size() == 1 ? points.iterator().next() : null;
+    }
+
+    private static WorldPoint routeMapPoint(String wikiText, WorldPoint destinationPoint)
+    {
+        WorldPoint entrance = entranceMapPoint(wikiText);
+        if (entrance != null && destinationPoint.getY() >= UNDERGROUND_REGION_Y &&
+            entrance.getY() < UNDERGROUND_REGION_Y)
+        {
+            return entrance;
+        }
+        return destinationPoint;
+    }
+
+    static WorldPoint entranceMapPoint(String wikiText)
+    {
+        String text = wikiText == null ? "" : wikiText.replaceAll("(?is)<!--.*?-->", " ");
+        int start = 0;
+        while ((start = nextMapTemplate(text, start)) >= 0)
+        {
+            int end = text.indexOf("}}", start);
+            if (end < 0)
+            {
+                return null;
+            }
+            String template = text.substring(start, Math.min(end + 2, start + 1000));
+            if (ENTRANCE_MAP_CUE.matcher(template).find())
+            {
+                WorldPoint point = representativeMapPoint(template);
+                if (point != null)
+                {
+                    return point;
+                }
+            }
+            start = end + 2;
+        }
+        return null;
+    }
+
+    private static WorldPoint representativeMapPoint(String template)
+    {
+        int plane = 0;
+        Integer parsedPlane = matchInt(PLANE_PARAMETER, template);
+        if (parsedPlane != null)
+        {
+            plane = parsedPlane;
+        }
+        List<WorldPoint> points = new ArrayList<>();
+        Matcher positional = POSITIONAL_COORDINATES.matcher(template);
+        while (positional.find())
+        {
+            int x = Integer.parseInt(positional.group(1));
+            int y = Integer.parseInt(positional.group(2));
+            if (x > 0 && y > 0 && x <= 16383 && y <= 16383)
+            {
+                points.add(new WorldPoint(x, y, plane));
+            }
+        }
+        if (points.isEmpty())
+        {
+            return parseMapTemplate(template);
+        }
+        // Polygon templates use x/y for the viewport center. Keep the handoff on a
+        // Wiki-supplied polygon point nearest the mapped feature's center instead.
+        double centerX = 0;
+        double centerY = 0;
+        for (WorldPoint point : points)
+        {
+            centerX += point.getX();
+            centerY += point.getY();
+        }
+        centerX /= points.size();
+        centerY /= points.size();
+        WorldPoint nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (WorldPoint point : points)
+        {
+            double xDistance = point.getX() - centerX;
+            double yDistance = point.getY() - centerY;
+            double distance = xDistance * xDistance + yDistance * yDistance;
+            if (distance < nearestDistance)
+            {
+                nearest = point;
+                nearestDistance = distance;
+            }
+        }
+        return nearest;
+    }
+
+    private static int nextMapTemplate(String text, int fromIndex)
+    {
+        int map = indexOfIgnoreCase(text, "{{Map", fromIndex);
+        int ocean = indexOfIgnoreCase(text, "{{Ocean map", fromIndex);
+        if (map < 0)
+        {
+            return ocean;
+        }
+        if (ocean < 0)
+        {
+            return map;
+        }
+        return Math.min(map, ocean);
     }
 
     static WorldPoint firstMapPoint(String wikiText)

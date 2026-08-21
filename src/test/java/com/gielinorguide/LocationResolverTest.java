@@ -26,6 +26,8 @@ public class LocationResolverTest
             "how to get to corp").get(0).getId());
         assertEquals("observatory", resolver.resolveMentions(
             "fastest way to the observatory").get(0).getId());
+        assertEquals("skavid-map-city-guards", resolver.resolveMentions(
+            "how do i get a skavid map").get(0).getId());
     }
 
     @Test
@@ -44,6 +46,8 @@ public class LocationResolverTest
             resolver.byId("nightmare-zone").getWorldPoint());
         assertEquals(new WorldPoint(2441, 3162, 0),
             resolver.byId("observatory").getWorldPoint());
+        assertEquals(new WorldPoint(2541, 3029, 0),
+            resolver.byId("skavid-map-city-guards").getWorldPoint());
         assertEquals(new WorldPoint(3421, 3537, 0),
             resolver.byId("slayer-tower").getWorldPoint());
         assertEquals(new WorldPoint(2428, 3425, 0),

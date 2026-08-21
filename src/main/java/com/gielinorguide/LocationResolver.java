@@ -104,6 +104,23 @@ public final class LocationResolver
             "The OSRS Wiki map verifies the Observatory at 2441, 3162, plane 0. Its transportation section recommends a ring of dueling to Castle Wars then going north, or Ourania Teleport then going south.",
             "https://oldschool.runescape.wiki/w/Observatory"));
         add(initial, new VerifiedLocation(
+            "skavid-map-city-guards",
+            "Skavid map city guards",
+            Arrays.asList(
+                "skavid map",
+                "skavid map guard",
+                "skavid map guards",
+                "city guard near keef",
+                "city guards near keef",
+                "city guards next to keef",
+                "gu'tanoth city guard",
+                "gu'tanoth city guards",
+                "ogre city guard in gu'tanoth",
+                "ogre city guards in gu'tanoth"),
+            new WorldPoint(2541, 3029, 0),
+            "The OSRS Wiki City guard map data verifies two adjacent guards near Keef at 2541, 3029 and 2541, 3034, plane 0. This route uses the first verified guard pin; either guard can replace a lost Skavid map after Watchtower.",
+            "https://oldschool.runescape.wiki/w/City_guard"));
+        add(initial, new VerifiedLocation(
             "slayer-tower",
             "Slayer Tower",
             Arrays.asList("slayer tower", "morytania slayer tower", "viggora's folly"),

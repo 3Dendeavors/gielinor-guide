@@ -549,8 +549,9 @@ public final class GielinorGuidePlugin extends Plugin
     private void handleOpenAiSuccess(String question, GuideResponse response,
         VerifiedLocation autoRouteDestination, boolean autoRouteFirstResolvedDestination)
     {
+        boolean shouldUseShortestPath = travelIntentResolver.shouldUseShortestPath(question);
         if (autoRouteDestination == null && response.getDestinations().isEmpty() &&
-            travelIntentResolver.isDestinationSeeking(question))
+            shouldUseShortestPath)
         {
             panel.setStatus("Verifying the recommended destination with the OSRS Wiki...");
             wikiDestinationClient.resolveFromSources(response.getAnswer(), response.getSources(),
@@ -566,23 +567,20 @@ public final class GielinorGuidePlugin extends Plugin
                     GuideResponse verified = new GuideResponse(response.getAnswer(), sources,
                         Collections.singletonList(destination), response.getRouting());
                     finishOpenAiSuccess(verified, autoRouteDestination,
-                        autoRouteFirstResolvedDestination ||
-                            travelIntentResolver.isDestinationSeeking(question));
+                        autoRouteFirstResolvedDestination || shouldUseShortestPath);
                 }),
                 () -> SwingUtilities.invokeLater(() ->
                 {
                     if (running && panel != null)
                     {
                         finishOpenAiSuccess(response, autoRouteDestination,
-                            autoRouteFirstResolvedDestination ||
-                                travelIntentResolver.isDestinationSeeking(question));
+                            autoRouteFirstResolvedDestination || shouldUseShortestPath);
                     }
                 }));
             return;
         }
         finishOpenAiSuccess(response, autoRouteDestination,
-            autoRouteFirstResolvedDestination ||
-                travelIntentResolver.isDestinationSeeking(question));
+            autoRouteFirstResolvedDestination || shouldUseShortestPath);
     }
 
     private void finishOpenAiSuccess(GuideResponse response,
