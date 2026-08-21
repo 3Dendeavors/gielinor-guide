@@ -69,5 +69,24 @@ public class WikiAcquisitionExpanderTest
         assertTrue(goal.getComponents().contains("Crystal shard"));
         assertTrue(goal.getComponents().contains("Crystal helm"));
         assertTrue(goal.getComponents().contains("Crystal legs"));
+        assertEquals("https://oldschool.runescape.wiki/w/Crystal_armour_seed#Creation",
+            goal.getSource().getUrl());
+    }
+
+    @Test
+    public void itemSourceDetailsUseAnAnchorThatPreservesPrimaryPageEvidence()
+    {
+        String html = "<h2>Item sources</h2><table><tr><td>" +
+            "<a title=\"Hill Giant\">Hill Giant</a></td><td>1/5,000</td></tr></table>";
+        WikiAcquisitionExpander expander = new WikiAcquisitionExpander(
+            new OkHttpClient(), new Gson());
+
+        WikiAcquisitionExpander.RecipeGrounding goal = expander.parseRenderedGoal(
+            "Giant champion scroll",
+            "https://oldschool.runescape.wiki/w/Giant_champion_scroll", html);
+
+        assertEquals("https://oldschool.runescape.wiki/w/Giant_champion_scroll#Item_sources",
+            goal.getSource().getUrl());
+        assertTrue(goal.getComponents().contains("Hill Giant"));
     }
 }

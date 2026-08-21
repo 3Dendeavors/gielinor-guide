@@ -99,11 +99,20 @@ public final class WikiClient
         if (WikiQueryPlanner.isCanonicalPageQuery(query))
         {
             fetchExactPage(query, query, cacheKey, expandAcquisition, expandPurpose,
-                expandComparison, expandQuestRequirements, expandAccess, callback);
+                expandComparison, expandQuestRequirements, expandAccess, true, callback);
             return;
         }
 
-        Request request = request(buildUrl(query));
+        searchForTitle(query, selectedTitle ->
+            fetchExactPage(selectedTitle, query, cacheKey, expandAcquisition,
+                expandPurpose, expandComparison, expandQuestRequirements,
+                expandAccess, false, callback), callback);
+    }
+
+    private void searchForTitle(String query, Consumer<String> onTitle,
+        Consumer<WikiResult> callback)
+    {
+        Request request = request(buildSearchUrl(query));
         Call call = httpClient.newCall(request);
         activeCall = call;
         call.enqueue(new Callback()
@@ -133,12 +142,7 @@ public final class WikiClient
                         callback.accept(new WikiResult(new ArrayList<>(), true));
                         return;
                     }
-                    // Whole-page TextExtracts are limited to one page. Select a
-                    // title first, then fetch that exact page so an unrelated
-                    // result cannot be the only result with an extract.
-                    fetchExactPage(selectedTitle, query, cacheKey, expandAcquisition,
-                        expandPurpose, expandComparison, expandQuestRequirements,
-                        expandAccess, callback);
+                    onTitle.accept(selectedTitle);
                 }
                 catch (IOException | RuntimeException exception)
                 {
@@ -230,6 +234,7 @@ public final class WikiClient
     private void fetchExactPage(String title, String requestedQuery, String cacheKey,
         boolean expandAcquisition, boolean expandPurpose, boolean expandComparison,
         boolean expandQuestRequirements, boolean expandAccess,
+        boolean searchIfMissing,
         Consumer<WikiResult> callback)
     {
         Call call = httpClient.newCall(request(buildExactUrl(title)));
@@ -256,6 +261,21 @@ public final class WikiClient
                         return;
                     }
                     WikiResult result = parse(body.string(), requestedQuery);
+                    // MediaWiki subpage titles are case-sensitive after the slash.
+                    // RuneLite task names use display capitalization, so a valid
+                    // task such as "Metal Dragons" can miss the canonical Wiki
+                    // title "Metal dragons". Canonical queries normally bypass
+                    // search; recover once through title search when that exact
+                    // lookup returned no page content.
+                    if (searchIfMissing && result.getSources().isEmpty())
+                    {
+                        searchForTitle(requestedQuery, selectedTitle ->
+                            fetchExactPage(selectedTitle, requestedQuery, cacheKey,
+                                expandAcquisition, expandPurpose, expandComparison,
+                                expandQuestRequirements, expandAccess, false, callback),
+                            callback);
+                        return;
+                    }
                     Consumer<WikiResult> finish = finalResult ->
                     {
                         if (finalResult.isAvailable())

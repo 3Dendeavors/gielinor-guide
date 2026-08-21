@@ -31,7 +31,6 @@ public final class OpenAiClient
     private final OkHttpClient httpClient;
     private final Gson gson;
     private final OpenAiResponseParser parser;
-    private final GroundedAnswerParser groundedParser;
     private volatile Call activeCall;
 
     public OpenAiClient(OkHttpClient httpClient, Gson gson)
@@ -46,20 +45,59 @@ public final class OpenAiClient
             .build();
         this.gson = gson;
         this.parser = new OpenAiResponseParser(gson);
-        this.groundedParser = new GroundedAnswerParser(gson);
     }
 
     public void createResponse(String apiKey, String model, String instructions,
         List<GuideMessage> messages, Consumer<String> onSuccess, Consumer<GuideApiException> onError)
     {
-        createResponse(apiKey, model, instructions, messages, null, onSuccess, onError);
-    }
+        JsonObject requestJson = buildRequestJson(model, instructions, messages);
 
-    void createGroundedResponse(String apiKey, String model, String instructions,
-        List<GuideMessage> messages, EvidenceCatalog evidenceCatalog,
-        Consumer<String> onSuccess, Consumer<GuideApiException> onError)
-    {
-        createResponse(apiKey, model, instructions, messages, evidenceCatalog, onSuccess, onError);
+        Request request = new Request.Builder()
+            .url(RESPONSES_URL)
+            .header("Authorization", "Bearer " + apiKey)
+            .header("Content-Type", "application/json")
+            .post(RequestBody.create(JSON, gson.toJson(requestJson)))
+            .build();
+
+        Call call = httpClient.newCall(request);
+        activeCall = call;
+        call.enqueue(new Callback()
+        {
+            @Override
+            public void onFailure(Call call, IOException exception)
+            {
+                clearActiveCall(call);
+                if (!call.isCanceled())
+                {
+                    onError.accept(new GuideApiException(friendlyConnectionError(exception)));
+                }
+            }
+
+            @Override
+            public void onResponse(Call call, Response response)
+            {
+                try (ResponseBody body = response.body())
+                {
+                    String responseText = body == null ? "" : body.string();
+                    if (!response.isSuccessful())
+                    {
+                        onError.accept(new GuideApiException(
+                            friendlyHttpError(response.code(), responseText)));
+                        return;
+                    }
+                    onSuccess.accept(parser.parse(responseText));
+                }
+                catch (IOException | RuntimeException exception)
+                {
+                    onError.accept(new GuideApiException(
+                        "OpenAI returned a response the guide could not read. Please try again."));
+                }
+                finally
+                {
+                    clearActiveCall(call);
+                }
+            }
+        });
     }
 
     void createWikiQueryPlan(String apiKey, String model, List<GuideMessage> messages,
@@ -112,83 +150,24 @@ public final class OpenAiClient
         });
     }
 
-    private void createResponse(String apiKey, String model, String instructions,
-        List<GuideMessage> messages, EvidenceCatalog evidenceCatalog,
-        Consumer<String> onSuccess, Consumer<GuideApiException> onError)
-    {
-        JsonObject requestJson = buildRequestJson(model, instructions, messages,
-            evidenceCatalog != null);
-
-        Request request = new Request.Builder()
-            .url(RESPONSES_URL)
-            .header("Authorization", "Bearer " + apiKey)
-            .header("Content-Type", "application/json")
-            .post(RequestBody.create(JSON, gson.toJson(requestJson)))
-            .build();
-
-        Call call = httpClient.newCall(request);
-        activeCall = call;
-        call.enqueue(new Callback()
-        {
-            @Override
-            public void onFailure(Call call, IOException exception)
-            {
-                clearActiveCall(call);
-                if (!call.isCanceled())
-                {
-                    onError.accept(new GuideApiException(friendlyConnectionError(exception)));
-                }
-            }
-
-            @Override
-            public void onResponse(Call call, Response response)
-            {
-                try (ResponseBody body = response.body())
-                {
-                    String responseText = body == null ? "" : body.string();
-                    if (!response.isSuccessful())
-                    {
-                        onError.accept(new GuideApiException(friendlyHttpError(response.code(), responseText)));
-                        return;
-                    }
-                    String answer = parser.parse(responseText);
-                    onSuccess.accept(evidenceCatalog == null ? answer :
-                        groundedParser.parse(answer, evidenceCatalog));
-                }
-                catch (IOException | RuntimeException exception)
-                {
-                    onError.accept(new GuideApiException("OpenAI returned a response the guide could not read. Please try again."));
-                }
-                finally
-                {
-                    clearActiveCall(call);
-                }
-            }
-        });
-    }
-
     static JsonObject buildRequestJson(String model, String instructions,
-        List<GuideMessage> messages, boolean grounded)
+        List<GuideMessage> messages)
     {
         JsonObject requestJson = new JsonObject();
         requestJson.addProperty("model", model);
         requestJson.addProperty("instructions", instructions);
         requestJson.addProperty("store", false);
-        requestJson.addProperty("prompt_cache_key", "gielinor-guide-public-grounding-v1");
-        requestJson.addProperty("max_output_tokens", 1000);
+        requestJson.addProperty("prompt_cache_key", "gielinor-guide-chat-v2");
+        requestJson.addProperty("max_output_tokens", 650);
         if (model.equals("gpt-5.6") || model.startsWith("gpt-5.6-") ||
             model.startsWith("gpt-5.4"))
         {
             JsonObject reasoning = new JsonObject();
-            reasoning.addProperty("effort", "medium");
+            reasoning.addProperty("effort", "none");
             requestJson.add("reasoning", reasoning);
         }
         JsonObject text = new JsonObject();
         text.addProperty("verbosity", "low");
-        if (grounded)
-        {
-            text.add("format", groundedFormat());
-        }
         requestJson.add("text", text);
 
         JsonArray input = new JsonArray();
@@ -215,12 +194,12 @@ public final class OpenAiClient
                 "'<Area> Diary#<Easy|Medium|Hard|Elite>'. Acquisition includes any wording whose practical " +
                 "goal is obtaining, making, assembling, or unlocking something. Do not answer " +
                 "the question and do not include search instructions in query.",
-            messages, false);
+            messages);
         request.addProperty("max_output_tokens", 100);
         request.addProperty("prompt_cache_key", "gielinor-guide-query-router-v1");
         if (request.has("reasoning"))
         {
-            request.getAsJsonObject("reasoning").addProperty("effort", "low");
+            request.getAsJsonObject("reasoning").addProperty("effort", "none");
         }
         request.getAsJsonObject("text").add("format", wikiQueryPlanFormat());
         return request;
@@ -244,40 +223,6 @@ public final class OpenAiClient
         format.addProperty("name", "wiki_query_plan");
         format.addProperty("strict", true);
         format.add("schema", objectSchema(properties, "query", "intent"));
-        return format;
-    }
-
-    private static JsonObject groundedFormat()
-    {
-        JsonObject citationProperties = new JsonObject();
-        citationProperties.add("source_id", stringSchema());
-        citationProperties.add("quote", stringSchema());
-        JsonObject citation = objectSchema(citationProperties, "source_id", "quote");
-
-        JsonObject evidence = new JsonObject();
-        evidence.addProperty("type", "array");
-        evidence.add("items", citation);
-        evidence.addProperty("maxItems", 3);
-
-        JsonObject statementProperties = new JsonObject();
-        statementProperties.add("text", stringSchema());
-        statementProperties.add("evidence", evidence);
-        JsonObject statement = objectSchema(statementProperties, "text", "evidence");
-
-        JsonObject statements = new JsonObject();
-        statements.addProperty("type", "array");
-        statements.add("items", statement);
-        statements.addProperty("minItems", 1);
-        statements.addProperty("maxItems", 8);
-
-        JsonObject rootProperties = new JsonObject();
-        rootProperties.add("statements", statements);
-
-        JsonObject format = new JsonObject();
-        format.addProperty("type", "json_schema");
-        format.addProperty("name", "grounded_guide_answer");
-        format.addProperty("strict", true);
-        format.add("schema", objectSchema(rootProperties, "statements"));
         return format;
     }
 

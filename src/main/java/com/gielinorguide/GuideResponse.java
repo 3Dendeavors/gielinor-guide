@@ -9,8 +9,7 @@ public final class GuideResponse
     public enum Routing
     {
         NONE,
-        ROUTE_NOW,
-        AFTER_PREPARATION
+        ROUTE_NOW
     }
 
     private final String answer;

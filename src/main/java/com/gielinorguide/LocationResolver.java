@@ -186,6 +186,25 @@ public final class LocationResolver
         return ordered;
     }
 
+    /** Resolves full location names only, avoiding short aliases in long Wiki excerpts. */
+    public List<VerifiedLocation> resolveNamedMentions(String text)
+    {
+        List<VerifiedLocation> resolved = new ArrayList<>();
+        Map<String, Integer> positions = new LinkedHashMap<>();
+        String normalized = normalize(text);
+        for (VerifiedLocation location : locations.values())
+        {
+            int position = phraseIndex(normalized, normalize(location.getName()));
+            if (position >= 0)
+            {
+                resolved.add(location);
+                positions.put(location.getId(), position);
+            }
+        }
+        resolved.sort(Comparator.comparingInt(location -> positions.get(location.getId())));
+        return resolved;
+    }
+
     public List<VerifiedLocation> resolveForResponse(String question, String answer,
         List<GuideMessage> previousMessages)
     {

@@ -46,7 +46,7 @@ public interface GielinorGuideConfig extends Config
     @ConfigItem(
         keyName = "openAiModel",
         name = "OpenAI model",
-        description = "Responses API model ID. gpt-5.6-terra balances answer quality, latency, and cost.",
+        description = "Responses API model ID. gpt-5.6-terra with instant-style reasoning balances answer quality, latency, and cost.",
         position = 2
     )
     default String openAiModel()

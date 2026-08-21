@@ -30,24 +30,8 @@ public final class WikiPurposeSmokeCheck
 
     private static void run(OkHttpClient httpClient) throws Exception
     {
-        CountDownLatch done = new CountDownLatch(1);
-        AtomicReference<WikiResult> resultRef = new AtomicReference<>();
         WikiClient client = new WikiClient(httpClient, new Gson());
-        client.search("Revenant ether", false, true, result ->
-        {
-            resultRef.set(result);
-            done.countDown();
-        });
-        if (!done.await(60, TimeUnit.SECONDS))
-        {
-            client.cancel();
-            throw new IllegalStateException("Timed out while checking revenant ether uses");
-        }
-        WikiResult result = resultRef.get();
-        if (result == null || !result.isAvailable())
-        {
-            throw new IllegalStateException("Revenant ether purpose grounding was unavailable");
-        }
+        WikiResult result = fetch(client, "Revenant ether");
         Map<String, String> excerpts = new HashMap<>();
         for (WikiSource source : result.getSources())
         {
@@ -63,7 +47,40 @@ public final class WikiPurposeSmokeCheck
         requirePresent(excerpts, "Accursed sceptre");
         requirePresent(excerpts, "Viggora's chainmace");
         requirePresent(excerpts, "Ursine chainmace");
-        System.out.println("Verified bracelet effects and all six ether-powered weapons without using OpenAI.");
+
+        WikiResult ancient = fetch(client, "Ancient shard");
+        Map<String, String> ancientExcerpts = new HashMap<>();
+        for (WikiSource source : ancient.getSources())
+        {
+            ancientExcerpts.put(source.getTitle(), source.getExcerpt());
+        }
+        requireContains(ancientExcerpts, "Ancient shard - Purpose", "Darklight");
+        requireContains(ancientExcerpts, "Ancient shard - Purpose", "333 charges");
+        requireContains(ancientExcerpts, "Ancient shard - Purpose", "transportation");
+        requirePresent(ancientExcerpts, "Arclight");
+        System.out.println("Verified revenant-ether and ancient-shard purpose grounding without using OpenAI.");
+    }
+
+    private static WikiResult fetch(WikiClient client, String page) throws Exception
+    {
+        CountDownLatch done = new CountDownLatch(1);
+        AtomicReference<WikiResult> resultRef = new AtomicReference<>();
+        client.search(page, false, true, result ->
+        {
+            resultRef.set(result);
+            done.countDown();
+        });
+        if (!done.await(60, TimeUnit.SECONDS))
+        {
+            client.cancel();
+            throw new IllegalStateException("Timed out while checking purpose for " + page);
+        }
+        WikiResult result = resultRef.get();
+        if (result == null || !result.isAvailable())
+        {
+            throw new IllegalStateException("Purpose grounding was unavailable for " + page);
+        }
+        return result;
     }
 
     private static void requirePresent(Map<String, String> excerpts, String title)

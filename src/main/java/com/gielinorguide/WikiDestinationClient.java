@@ -38,7 +38,11 @@ public final class WikiDestinationClient
         "(?is)\\|\\s*map\\s*=\\s*\\{\\{\\s*(?:ocean\\s+)?map\\b");
     private static final Pattern TRAVEL_SECTION = Pattern.compile(
         "(?ims)^==\\s*(?:transportation|getting there|location)\\s*==\\s*(.*?)(?=^==[^=].*?==\\s*$|\\z)");
+    private static final Pattern WIKI_LINK = Pattern.compile(
+        "\\[\\[([^|#\\]]+)(?:#[^|\\]]*)?(?:\\|([^\\]]+))?]]");
     private static final int MAX_TRAVEL_GUIDANCE_LENGTH = 3500;
+    private static final int MAX_SOURCE_PAGES = 4;
+    private static final int MAX_DESTINATION_CANDIDATES = 8;
     private final OkHttpClient httpClient;
     private final Gson gson;
     private final Map<String, VerifiedLocation> verifiedCache = new ConcurrentHashMap<>();
@@ -119,6 +123,215 @@ public final class WikiDestinationClient
         });
     }
 
+    /**
+     * Resolves a place named in a grounded answer by first confirming that the place is linked
+     * from one of the supplied Wiki source pages, then requiring that place's own Wiki page to
+     * provide a single usable map point. Model text alone is never accepted as a route target.
+     */
+    public void resolveFromSources(String answer, List<WikiSource> sources,
+        Consumer<VerifiedLocation> onSuccess, Runnable onUnavailable)
+    {
+        List<String> sourcePages = sourcePageTitles(sources);
+        if (sourcePages.isEmpty())
+        {
+            onUnavailable.run();
+            return;
+        }
+        Call call = httpClient.newCall(request(rawPagesUrl(sourcePages)));
+        activeCall = call;
+        call.enqueue(new Callback()
+        {
+            @Override
+            public void onFailure(Call call, IOException exception)
+            {
+                if (!call.isCanceled())
+                {
+                    onUnavailable.run();
+                }
+            }
+
+            @Override
+            public void onResponse(Call call, Response response)
+            {
+                try (ResponseBody body = response.body())
+                {
+                    if (!response.isSuccessful() || body == null)
+                    {
+                        onUnavailable.run();
+                        return;
+                    }
+                    List<String> candidates = destinationCandidates(answer, body.string());
+                    if (candidates.isEmpty())
+                    {
+                        onUnavailable.run();
+                        return;
+                    }
+                    fetchDestinationCandidates(candidates, onSuccess, onUnavailable);
+                }
+                catch (IOException | RuntimeException exception)
+                {
+                    onUnavailable.run();
+                }
+            }
+        });
+    }
+
+    private void fetchDestinationCandidates(List<String> candidates,
+        Consumer<VerifiedLocation> onSuccess, Runnable onUnavailable)
+    {
+        for (String candidate : candidates)
+        {
+            VerifiedLocation cached = verifiedCache.get(normalize(candidate));
+            if (cached != null)
+            {
+                onSuccess.accept(cached);
+                return;
+            }
+        }
+        Call call = httpClient.newCall(request(rawPagesUrl(candidates)));
+        activeCall = call;
+        call.enqueue(new Callback()
+        {
+            @Override
+            public void onFailure(Call call, IOException exception)
+            {
+                if (!call.isCanceled())
+                {
+                    onUnavailable.run();
+                }
+            }
+
+            @Override
+            public void onResponse(Call call, Response response)
+            {
+                try (ResponseBody body = response.body())
+                {
+                    VerifiedLocation location = !response.isSuccessful() || body == null
+                        ? null : parseCandidateDestination(candidates, body.string());
+                    if (location == null)
+                    {
+                        onUnavailable.run();
+                        return;
+                    }
+                    for (String candidate : candidates)
+                    {
+                        if (normalize(candidate).equals(normalize(location.getName())) ||
+                            location.getAliases().contains(candidate))
+                        {
+                            verifiedCache.put(normalize(candidate), location);
+                        }
+                    }
+                    onSuccess.accept(location);
+                }
+                catch (IOException | RuntimeException exception)
+                {
+                    onUnavailable.run();
+                }
+            }
+        });
+    }
+
+    List<String> destinationCandidates(String answer, String sourceJson)
+    {
+        JsonObject root = gson.fromJson(sourceJson, JsonObject.class);
+        JsonObject query = root == null ? null : root.getAsJsonObject("query");
+        JsonArray pages = query == null ? null : query.getAsJsonArray("pages");
+        if (pages == null)
+        {
+            return Collections.emptyList();
+        }
+        String normalizedAnswer = normalize(answer);
+        Map<String, DestinationCandidate> candidates = new java.util.LinkedHashMap<>();
+        for (JsonElement element : pages)
+        {
+            JsonObject page = element.getAsJsonObject();
+            String sourceTitle = string(page, "title");
+            Matcher links = WIKI_LINK.matcher(revisionContent(page));
+            while (links.find())
+            {
+                String title = links.group(1).trim();
+                String label = links.group(2) == null ? title : links.group(2).trim();
+                String mentioned = normalizedAnswer.contains(normalize(label)) ? label : title;
+                int position = phraseIndex(normalizedAnswer, normalize(mentioned));
+                if (position < 0 || !isUsefulDestinationLink(title, sourceTitle))
+                {
+                    continue;
+                }
+                int score = destinationCueScore(normalizedAnswer, position, title);
+                String key = normalize(title);
+                DestinationCandidate existing = candidates.get(key);
+                if (existing == null || score > existing.score)
+                {
+                    candidates.put(key, new DestinationCandidate(title, score));
+                }
+            }
+        }
+        List<DestinationCandidate> ordered = new ArrayList<>(candidates.values());
+        ordered.sort((left, right) -> Integer.compare(right.score, left.score));
+        List<String> result = new ArrayList<>();
+        for (DestinationCandidate candidate : ordered)
+        {
+            result.add(candidate.title);
+            if (result.size() >= MAX_DESTINATION_CANDIDATES)
+            {
+                break;
+            }
+        }
+        return result;
+    }
+
+    VerifiedLocation parseCandidateDestination(List<String> candidates, String json)
+    {
+        JsonObject root = gson.fromJson(json, JsonObject.class);
+        JsonObject query = root == null ? null : root.getAsJsonObject("query");
+        JsonArray pages = query == null ? null : query.getAsJsonArray("pages");
+        if (pages == null)
+        {
+            return null;
+        }
+        VerifiedLocation best = null;
+        int bestPriority = Integer.MIN_VALUE;
+        for (int i = 0; i < candidates.size(); i++)
+        {
+            String candidate = candidates.get(i);
+            JsonObject page = selectPage(candidate, pages);
+            if (page == null)
+            {
+                continue;
+            }
+            String wikiText = revisionContent(page);
+            WorldPoint point = singleMapPoint(wikiText);
+            String title = string(page, "title");
+            String sourceUrl = string(page, "fullurl");
+            if (point == null || title.isEmpty() || sourceUrl.isEmpty())
+            {
+                continue;
+            }
+            int priority = 1000 - (i * 10);
+            if (Pattern.compile("(?is)\\{\\{\\s*Infobox\\s+Location\\b")
+                .matcher(wikiText).find())
+            {
+                priority += 100;
+            }
+            if (priority <= bestPriority)
+            {
+                continue;
+            }
+            String travelGuidance = travelSection(wikiText);
+            String guidance = "The recommended place is linked by the supplied OSRS Wiki " +
+                "source, and its own Wiki page verifies a map point at " + point.getX() +
+                ", " + point.getY() + ", plane " + point.getPlane() + ".";
+            if (!travelGuidance.isEmpty())
+            {
+                guidance += " Wiki travel guidance: " + travelGuidance;
+            }
+            best = new VerifiedLocation("wiki-" + normalize(title).replace(' ', '-'), title,
+                Collections.singletonList(candidate), point, guidance, sourceUrl);
+            bestPriority = priority;
+        }
+        return best;
+    }
+
     VerifiedLocation parse(String destinationQuery, String json)
     {
         JsonObject root = gson.fromJson(json, JsonObject.class);
@@ -192,6 +405,77 @@ public final class WikiDestinationClient
         return !tied && bestDistance <= allowedDistance ? fuzzyMatch : null;
     }
 
+    private static List<String> sourcePageTitles(List<WikiSource> sources)
+    {
+        Set<String> titles = new LinkedHashSet<>();
+        for (WikiSource source : sources)
+        {
+            HttpUrl url = HttpUrl.parse(source.getUrl());
+            if (url == null || !"oldschool.runescape.wiki".equalsIgnoreCase(url.host()))
+            {
+                continue;
+            }
+            List<String> segments = url.pathSegments();
+            if (segments.size() < 2 || !"w".equals(segments.get(0)))
+            {
+                continue;
+            }
+            String title = segments.get(segments.size() - 1).replace('_', ' ').trim();
+            if (!title.isEmpty())
+            {
+                titles.add(title);
+            }
+            if (titles.size() >= MAX_SOURCE_PAGES)
+            {
+                break;
+            }
+        }
+        return new ArrayList<>(titles);
+    }
+
+    private static boolean isUsefulDestinationLink(String title, String sourceTitle)
+    {
+        String normalized = normalize(title);
+        return !normalized.isEmpty() && !normalized.equals(normalize(sourceTitle)) &&
+            !title.contains(":") &&
+            !normalized.matches("(?:members|quest points?|melee|magic|ranged|prayer|" +
+                "minigame|combat level|old school runescape|update|collection log)");
+    }
+
+    private static int destinationCueScore(String answer, int position, String title)
+    {
+        String prefix = answer.substring(Math.max(0, position - 55), position);
+        int score = 0;
+        if (prefix.matches(".*\\b(?:in|at|inside|within|near|of)\\s+(?:the\\s+)?$"))
+        {
+            score += 40;
+        }
+        else if (prefix.matches(".*\\bto\\s+(?:the\\s+)?$"))
+        {
+            score += 25;
+        }
+        if (prefix.matches(".*\\b(?:basement|floor|room|entrance|building|area)\\b.*"))
+        {
+            score += 30;
+        }
+        if (normalize(title).matches(".*\\b(?:guild|dungeon|cave|tower|city|village|" +
+            "island|camp|arena|lair|mine|temple|castle|palace|house|shop|bank|port|" +
+            "ruins|pit|stronghold|outpost)\\b.*"))
+        {
+            score += 25;
+        }
+        return score;
+    }
+
+    private static int phraseIndex(String text, String phrase)
+    {
+        if (phrase.isEmpty())
+        {
+            return -1;
+        }
+        return (" " + text + " ").indexOf(" " + phrase + " ");
+    }
+
     private static String revisionContent(JsonObject page)
     {
         JsonArray revisions = page.getAsJsonArray("revisions");
@@ -225,6 +509,55 @@ public final class WikiDestinationClient
         collectMapPoints(wikiText, "{{Map", points);
         collectMapPoints(wikiText, "{{Ocean map", points);
         return points.size() == 1 ? points.iterator().next() : null;
+    }
+
+    static WorldPoint firstMapPoint(String wikiText)
+    {
+        String text = wikiText == null ? "" : wikiText.replaceAll("(?is)<!--.*?-->", " ");
+        int mapStart = indexOfIgnoreCase(text, "{{Map", 0);
+        int oceanStart = indexOfIgnoreCase(text, "{{Ocean map", 0);
+        int start;
+        if (mapStart < 0)
+        {
+            start = oceanStart;
+        }
+        else if (oceanStart < 0)
+        {
+            start = mapStart;
+        }
+        else
+        {
+            start = Math.min(mapStart, oceanStart);
+        }
+        while (start >= 0)
+        {
+            int end = text.indexOf("}}", start);
+            if (end < 0)
+            {
+                return null;
+            }
+            WorldPoint point = parseMapTemplate(text.substring(start,
+                Math.min(end + 2, start + 1000)));
+            if (point != null)
+            {
+                return point;
+            }
+            int nextMap = indexOfIgnoreCase(text, "{{Map", end + 2);
+            int nextOcean = indexOfIgnoreCase(text, "{{Ocean map", end + 2);
+            if (nextMap < 0)
+            {
+                start = nextOcean;
+            }
+            else if (nextOcean < 0)
+            {
+                start = nextMap;
+            }
+            else
+            {
+                start = Math.min(nextMap, nextOcean);
+            }
+        }
+        return null;
     }
 
     static String travelSection(String wikiText)
@@ -314,6 +647,28 @@ public final class WikiDestinationClient
             .replace('\u2019', '\'').replaceAll("[^a-z0-9]+", " ").trim();
     }
 
+    private static HttpUrl rawPagesUrl(List<String> titles)
+    {
+        return HttpUrl.parse(API_URL).newBuilder()
+            .addQueryParameter("action", "query")
+            .addQueryParameter("titles", String.join("|", titles))
+            .addQueryParameter("prop", "revisions|info")
+            .addQueryParameter("rvprop", "content")
+            .addQueryParameter("rvslots", "main")
+            .addQueryParameter("inprop", "url")
+            .addQueryParameter("redirects", "1")
+            .addQueryParameter("format", "json")
+            .addQueryParameter("formatversion", "2")
+            .build();
+    }
+
+    private static Request request(HttpUrl url)
+    {
+        return new Request.Builder().url(url)
+            .header("User-Agent", "GielinorGuide RuneLite plugin destination grounding")
+            .build();
+    }
+
     static String fuzzySearchQuery(String value)
     {
         String[] words = value.trim().split("\\s+");
@@ -354,6 +709,18 @@ public final class WikiDestinationClient
             previous = current;
         }
         return previous[right.length()];
+    }
+
+    private static final class DestinationCandidate
+    {
+        private final String title;
+        private final int score;
+
+        private DestinationCandidate(String title, int score)
+        {
+            this.title = title;
+            this.score = score;
+        }
     }
 
     public void cancel()

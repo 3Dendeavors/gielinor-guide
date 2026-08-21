@@ -50,6 +50,12 @@ public class WikiQueryPlannerTest
     {
         assertEquals("What does Protect from Magic do?",
             WikiQueryPlanner.plan("What does Protect from Magic do?"));
+        assertEquals("Ancient shard",
+            WikiQueryPlanner.plan("what are ancient shards for?"));
+        assertTrue(WikiQueryPlanner.isPurposeQuestion(
+            "what are ancient shards for?"));
+        assertEquals("Giant champion scroll", WikiQueryPlanner.plan(
+            "where do i fight the giant for the giant champion scroll"));
     }
 
     @Test
@@ -68,6 +74,25 @@ public class WikiQueryPlannerTest
         assertTrue(WikiQueryPlanner.isComparisonQuestion("what is the lowest effort pet"));
         assertFalse(WikiQueryPlanner.isComparisonQuestion("best way to level sailing"));
         assertFalse(WikiQueryPlanner.isComparisonQuestion("fastest route to Falador"));
+    }
+
+    @Test
+    public void treatsNaturalGoalHelpAsAFirstClassIntent()
+    {
+        assertEquals("ranarr seeds",
+            WikiQueryPlanner.plan("what's the best way to farm ranarr seeds?"));
+        assertEquals("ranarr seeds",
+            WikiQueryPlanner.plan("help me obtain ranarr seeds"));
+        assertTrue(WikiQueryPlanner.isGoalAssistanceQuestion(
+            "what's the best way to farm ranarr seeds?"));
+        assertTrue(WikiQueryPlanner.isGoalAssistanceQuestion("help me do this"));
+        assertTrue(WikiQueryPlanner.isReferentialFollowUp("help me do this"));
+        assertTrue(WikiQueryPlanner.isReferentialFollowUp(
+            "what's the best way to finish this?"));
+        assertTrue(WikiQueryPlanner.isReferentialFollowUp("walk me through this"));
+        assertTrue(WikiQueryPlanner.isContextualSubjectFollowUp("help me do this"));
+        assertFalse(WikiQueryPlanner.isReferentialFollowUp(
+            "help me obtain ranarr seeds"));
     }
 
     @Test

@@ -26,10 +26,6 @@ public final class PlayerContextProvider
     private final GielinorGuideConfig config;
     private volatile String bankSummary;
     private volatile Map<String, Integer> bankItems;
-    private volatile Map<String, Integer> inventoryItems = Collections.emptyMap();
-    private volatile Map<String, Integer> equipmentItems = Collections.emptyMap();
-    private volatile int magicLevel = 1;
-    private volatile WorldPoint currentLocation;
 
     public PlayerContextProvider(Client client, ClientThread clientThread, GielinorGuideConfig config)
     {
@@ -127,64 +123,6 @@ public final class PlayerContextProvider
             }
             callback.accept(levels);
         });
-    }
-
-    public void captureTravelContext(Consumer<TravelContext> callback)
-    {
-        clientThread.invokeLater(() ->
-        {
-            ItemContainer inventory = client.getItemContainer(InventoryID.INV);
-            ItemContainer equipment = client.getItemContainer(InventoryID.WORN);
-            if (inventory != null)
-            {
-                inventoryItems = immutableItemCounts(inventory);
-            }
-            if (equipment != null)
-            {
-                equipmentItems = immutableItemCounts(equipment);
-            }
-            if (isBankSharingEnabled())
-            {
-                ItemContainer currentBank = client.getItemContainer(InventoryID.BANK);
-                if (currentBank != null)
-                {
-                    storeBankSnapshot(currentBank);
-                }
-            }
-            callback.accept(new TravelContext(
-                magicLevel,
-                inventoryItems,
-                equipmentItems,
-                bankItems == null ? Collections.emptyMap() : bankItems,
-                bankItems != null,
-                currentLocation));
-        });
-    }
-
-    public void updateLocalSnapshot(int inventoryId, ItemContainer container)
-    {
-        if (inventoryId == InventoryID.BANK)
-        {
-            updateBankSnapshot(container);
-        }
-        else if (inventoryId == InventoryID.INV)
-        {
-            inventoryItems = immutableItemCounts(container);
-        }
-        else if (inventoryId == InventoryID.WORN)
-        {
-            equipmentItems = immutableItemCounts(container);
-        }
-    }
-
-    public void updateMagicLevel(int level)
-    {
-        magicLevel = level;
-    }
-
-    public void updateLocation(WorldPoint location)
-    {
-        currentLocation = location;
     }
 
     public void updateBankSnapshot(ItemContainer bank)

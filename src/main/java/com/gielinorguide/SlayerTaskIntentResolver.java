@@ -16,7 +16,11 @@ final class SlayerTaskIntentResolver
         }
         if (!normalized.matches(".*\\b(?:it|them|those|monsters)\\b.*"))
         {
-            return false;
+            if (!isCombatDetailQuestion(normalized) &&
+                !WikiQueryPlanner.isReferentialFollowUp(question))
+            {
+                return false;
+            }
         }
         int first = Math.max(0, history.size() - 4);
         for (int i = first; i < history.size(); i++)
@@ -28,6 +32,14 @@ final class SlayerTaskIntentResolver
             }
         }
         return false;
+    }
+
+    private static boolean isCombatDetailQuestion(String normalized)
+    {
+        return normalized.matches(".*\\bweak(?:ness|nesses)?\\b.*") ||
+            normalized.matches(".*\\bweak to\\b.*") ||
+            normalized.matches(".*\\b(?:defence|defense) (?:stat|stats|bonus|bonuses)\\b.*") ||
+            normalized.matches(".*\\b(?:best|which|what) (?:attack )?style\\b.*");
     }
 
     private static String normalize(String value)

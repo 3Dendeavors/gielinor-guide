@@ -39,7 +39,7 @@ public class ConversationStateTest
         {
             state.addUserMessage("message " + i);
         }
-        assertEquals(20, state.snapshot().size());
-        assertEquals("message 10", state.snapshot().get(0).getText());
+        assertEquals(8, state.snapshot().size());
+        assertEquals("message 22", state.snapshot().get(0).getText());
     }
 }

@@ -48,6 +48,9 @@ public final class WikiPageCatalog
         register(aliases, "Pet", "pet", "pets", "cosmetic pet", "cosmetic pets",
             "follower pet", "follower pets", "easy pet", "easiest pet");
         register(aliases, "Revenant ether", "revenant ether", "rev ether", "revs ether");
+        register(aliases, "Ancient shard", "ancient shard", "ancient shards");
+        register(aliases, "Giant champion scroll", "giant champion scroll",
+            "giant champion's scroll", "giant champions scroll");
         register(aliases, "Crystal armour seed", "full crystal armour", "full crystal armor",
             "crystal armour set", "crystal armor set", "crystal armour seed",
             "crystal armor seed", "crystal armour", "crystal armor");

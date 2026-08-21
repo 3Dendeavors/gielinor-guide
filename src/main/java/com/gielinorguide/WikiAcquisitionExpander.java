@@ -307,7 +307,8 @@ final class WikiAcquisitionExpander
             }
         }
         WikiSource source = new WikiSource(title + " - goal details",
-            sourceUrl.replaceFirst("#.*$", ""),
+            sourceUrl.replaceFirst("#.*$", "") +
+                (creation >= 0 ? "#Creation" : "#Item_sources"),
             "Verified rendered recipe and acquisition details: " + text);
         return new RecipeGrounding(source, new ArrayList<>(linkedPages));
     }

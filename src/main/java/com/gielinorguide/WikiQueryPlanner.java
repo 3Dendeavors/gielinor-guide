@@ -37,6 +37,15 @@ public final class WikiQueryPlanner
         "(?i)^(?:walk me through|give me\\s+(?:a\\s+)?(?:guide|walkthrough)(?:\\s+(?:for|to|on))?)" +
             "\\s+(?:getting|obtaining|acquiring|making|creating|crafting|building|unlocking)" +
             "\\s+(.+?)[?!.]*$");
+    private static final Pattern OPTIMIZED_GOAL = Pattern.compile(
+        "(?i)^(?:what(?:'s|s| is)\\s+)?(?:the\\s+)?" +
+            "(?:best|easiest|simplest|fastest|quickest|cheapest)\\s+way\\s+to\\s+" +
+            "(.+?)[?!.]*$");
+    private static final Pattern HELP_GOAL = Pattern.compile(
+        "(?i)^(?:please\\s+)?(?:help me|can you help me)\\s+(?:to\\s+)?" +
+            "(?:do|with|finish|complete|start|continue|prepare for|kill|fight|beat|defeat|" +
+            "get to|go to|travel to|reach|get|obtain|acquire|make|create|craft|build|buy|" +
+            "unlock|farm)\\s+(.+?)[?!.]*$");
     private static final Pattern DIARY_TIER = Pattern.compile(
         "(?i)\\b(easy|medium|hard|elite)\\b");
     private static final Map<String, String> DIARY_AREAS = diaryAreas();
@@ -102,6 +111,18 @@ public final class WikiQueryPlanner
         if (questSubject != null)
         {
             return WikiPageCatalog.canonicalizeSubject(questSubject);
+        }
+
+        String optimizedGoalSubject = matchedGoalSubject(OPTIMIZED_GOAL, compact, true);
+        if (optimizedGoalSubject != null)
+        {
+            return optimizedGoalSubject;
+        }
+
+        String helpGoalSubject = matchedGoalSubject(HELP_GOAL, compact, false);
+        if (helpGoalSubject != null)
+        {
+            return helpGoalSubject;
         }
 
         Matcher goalWalkthrough = GOAL_WALKTHROUGH.matcher(compact);
@@ -174,7 +195,21 @@ public final class WikiQueryPlanner
             normalized.matches(".*\\b(?:each|every) (?:piece|item|component|ingredient|one)\\b.*") ||
             normalized.matches("^(?:and )?(?:what|where|how|which|why)\\b.*\\b(?:it|that one)\\b.*") ||
             normalized.matches("^(?:and )?which\\b.*\\bshould i\\b.*\\b(?:first|next)$") ||
-            normalized.matches("^(?:and )?what should i (?:do|work on) (?:first|next)$");
+            normalized.matches("^(?:and )?what should i (?:do|work on) (?:first|next)$") ||
+            normalized.matches("^(?:please )?(?:can you )?help me (?:do|with|finish|complete|start|continue) " +
+                "(?:this|that|it|this one|that one)$") ||
+            normalized.matches("^(?:what(?: s|s| is) )?(?:the )?(?:best|easiest|simplest|fastest|quickest|cheapest) " +
+                "way to (?:do|finish|complete|continue) (?:this|that|it|this one|that one)$") ||
+            normalized.matches("^(?:please )?walk me through (?:this|that|it|this one|that one)$") ||
+            normalized.matches("^how (?:do|can|should) i (?:do|finish|complete|continue) " +
+                "(?:this|that|it|this one|that one)$");
+    }
+
+    static boolean isGoalAssistanceQuestion(String question)
+    {
+        String compact = question == null ? "" : question.replace('\u2019', '\'')
+            .replaceAll("\\s+", " ").trim();
+        return OPTIMIZED_GOAL.matcher(compact).find() || HELP_GOAL.matcher(compact).find();
     }
 
     static boolean isPurposeQuestion(String question)
@@ -322,14 +357,16 @@ public final class WikiQueryPlanner
     static boolean isAccessQuestion(String question)
     {
         String normalized = normalize(question);
-        return normalized.matches(".*\\b(?:get to|go to|reach|enter|entrance|access|" +
-            "shortcut|shortcuts|unlock|unlocked|grapple)\\b.*");
+        return normalized.matches(".*\\b(?:get to|get there|go to|go there|route there|" +
+            "directions there|reach|enter|entrance|access|shortcut|shortcuts|unlock|" +
+            "unlocked|grapple)\\b.*");
     }
 
     static boolean isContextualSubjectFollowUp(String question)
     {
         String normalized = normalize(question);
-        return normalized.matches(".*\\b(?:this|that|these|those)\\s+(?:[a-z0-9]+\\s+){0,3}" +
+        return isReferentialFollowUp(question) ||
+            normalized.matches(".*\\b(?:this|that|these|those)\\s+(?:[a-z0-9]+\\s+){0,3}" +
             "(?:shortcut|shortcuts|item|items|quest|quests|route|routes|option|options|" +
             "method|methods|teleport|teleports|spell|spells|prayer|prayers|weapon|weapons|" +
             "armour|armor|gear|boss|monster|location|requirement|skill)\\b.*");
@@ -342,6 +379,11 @@ public final class WikiQueryPlanner
             return false;
         }
         if (isContextualSubjectFollowUp(question))
+        {
+            return true;
+        }
+        if (isGoalAssistanceQuestion(question) &&
+            normalize(question).equals(normalize(plannedQuery)))
         {
             return true;
         }
@@ -428,6 +470,30 @@ public final class WikiQueryPlanner
             .replaceFirst("(?i)\\s+(?:in|on)\\s+(?:old school runescape|osrs)\\s*$", "")
             .trim();
         return WikiPageCatalog.canonicalizeSubject(subject);
+    }
+
+    private static String matchedGoalSubject(Pattern pattern, String question,
+        boolean stripAction)
+    {
+        Matcher matcher = pattern.matcher(question);
+        if (!matcher.find())
+        {
+            return null;
+        }
+        String value = matcher.group(1).trim();
+        if (stripAction)
+        {
+            value = value.replaceFirst(
+                "(?i)^(?:prepare for|get to|go to|travel to|do|finish|complete|start|continue|" +
+                    "kill|fight|beat|defeat|reach|get|obtain|acquire|make|create|craft|build|" +
+                    "buy|unlock|farm)\\s+(?:the\\s+)?", "");
+        }
+        String normalized = normalize(value);
+        if (normalized.matches("(?:this|that|it|this one|that one)"))
+        {
+            return null;
+        }
+        return cleanSubject(value);
     }
 
     private static String chargingSubject(String question)

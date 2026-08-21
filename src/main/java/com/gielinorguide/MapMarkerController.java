@@ -46,13 +46,23 @@ public final class MapMarkerController
 
     public void route(VerifiedLocation location)
     {
+        route(location.getRouteWorldPoint());
+    }
+
+    public void routeFinalObjective(VerifiedLocation location)
+    {
+        route(location.getWorldPoint());
+    }
+
+    private void route(net.runelite.api.coords.WorldPoint target)
+    {
         removeGuideMarker();
         shortestPathRouteActive = true;
         clientThread.invokeLater(() ->
         {
             eventBus.post(new PluginMessage("shortestpath", "path",
-                shortestPathPayload(location.getWorldPoint())));
-            client.getWorldMap().setWorldMapPositionTarget(location.getWorldPoint());
+                shortestPathPayload(target)));
+            client.getWorldMap().setWorldMapPositionTarget(target);
         });
     }
 

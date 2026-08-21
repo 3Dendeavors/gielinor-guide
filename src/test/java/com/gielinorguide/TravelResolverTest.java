@@ -69,4 +69,5 @@ public class TravelResolverTest
             "How do I get there from Varrock?", Collections.singletonList(hairdresser))
             .contains("Falador Hairdresser"));
     }
+
 }

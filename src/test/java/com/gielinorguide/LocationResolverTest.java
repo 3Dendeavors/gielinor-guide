@@ -120,4 +120,13 @@ public class LocationResolverTest
         assertEquals("stronghold-slayer-cave", result.get(0).getId());
         assertEquals("slayer-tower", result.get(1).getId());
     }
+
+    @Test
+    public void wikiGroundingResolutionIgnoresShortLocationAliases()
+    {
+        assertTrue(resolver.resolveNamedMentions(
+            "The alternate fee is listed as GE: 45,000 coins.").isEmpty());
+        assertEquals("grand-exchange", resolver.resolveNamedMentions(
+            "Travel to the Grand Exchange.").get(0).getId());
+    }
 }

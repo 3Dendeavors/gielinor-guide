@@ -36,6 +36,29 @@ public class WikiPurposeExpanderTest
     }
 
     @Test
+    public void fallsBackToOverviewAndPurposeSectionsWhenUsesHeadingIsAbsent()
+    {
+        String wikiText = "{{Infobox Item|name=Ancient shard|tradeable=No}}\n" +
+            "Three shards can be used with [[Darklight]] at the altar to create " +
+            "[[Arclight]]. One shard provides 333 charges.\n" +
+            "==Destinations==\nUsing the altar teleport consumes one shard.\n" +
+            "==Products==\n{{plink|Arclight}} requires 1 x Darklight and 3 x Ancient shard.\n" +
+            "==Item sources==\nUnrelated drop table.";
+        WikiPurposeExpander expander = new WikiPurposeExpander(
+            new OkHttpClient(), new Gson());
+
+        WikiPurposeExpander.UsesGrounding uses = expander.parseUses(
+            "Ancient shard", "https://oldschool.runescape.wiki/w/Ancient_shard", wikiText);
+
+        assertTrue(uses.getSource().getTitle().endsWith(" - Purpose"));
+        assertTrue(uses.getSource().getExcerpt().contains("Three shards"));
+        assertTrue(uses.getSource().getExcerpt().contains("333 charges"));
+        assertTrue(uses.getSource().getExcerpt().contains("teleport consumes one shard"));
+        assertTrue(uses.getLinkedPages().contains("Arclight"));
+        assertTrue(uses.getLinkedPages().contains("Darklight"));
+    }
+
+    @Test
     public void extractsChargingMaterialsWithoutFetchingUnrelatedItemPages()
     {
         String wikiText = "==Charging==\nThe weapon holds up to 2,500 charges. " +

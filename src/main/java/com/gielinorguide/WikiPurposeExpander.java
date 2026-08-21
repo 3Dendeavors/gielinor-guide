@@ -28,6 +28,8 @@ final class WikiPurposeExpander
     private static final int MAX_LINKED_USES = 8;
     private static final Pattern USES_SECTION = Pattern.compile(
         "(?ims)^==\\s*(Uses|Charging|Recharging)\\s*==\\s*(.*?)(?=^==[^=].*?==\\s*$|\\z)");
+    private static final Pattern PURPOSE_SECTION = Pattern.compile(
+        "(?ims)^==\\s*(Destinations|Products|Creation|Upgrading)\\s*==\\s*(.*?)(?=^==[^=].*?==\\s*$|\\z)");
     private static final Pattern WIKI_LINK = Pattern.compile(
         "\\[\\[([^|#\\]]+)(?:#[^|\\]]*)?(?:\\|[^\\]]*)?\\]\\]");
     private static final Pattern PLINK = Pattern.compile(
@@ -101,10 +103,11 @@ final class WikiPurposeExpander
 
     UsesGrounding parseUses(String title, String sourceUrl, String wikiText)
     {
-        Matcher section = USES_SECTION.matcher(wikiText == null ? "" : wikiText);
+        String text = wikiText == null ? "" : wikiText;
+        Matcher section = USES_SECTION.matcher(text);
         if (!section.find())
         {
-            return null;
+            return parsePurposeOverview(title, sourceUrl, text);
         }
         String heading = section.group(1);
         String sectionText = section.group(2);
@@ -127,7 +130,61 @@ final class WikiPurposeExpander
                 }
             }
         }
-        String plain = sectionText
+        String plain = plain(sectionText);
+        if (plain.length() > 2200)
+        {
+            plain = plain.substring(0, 2200) + "...";
+        }
+        WikiSource source = new WikiSource(title + " - " + heading,
+            sourceUrl.replaceFirst("#.*$", "") + "#" + heading, plain);
+        return new UsesGrounding(source, new ArrayList<>(linkedPages));
+    }
+
+    private UsesGrounding parsePurposeOverview(String title, String sourceUrl, String text)
+    {
+        int firstHeading = text.indexOf("==");
+        String introduction = firstHeading < 0 ? text : text.substring(0, firstHeading);
+        StringBuilder relevant = new StringBuilder(stripLeadingTemplates(introduction));
+        Matcher sections = PURPOSE_SECTION.matcher(text);
+        while (sections.find())
+        {
+            relevant.append('\n').append(sections.group(1)).append(":\n")
+                .append(sections.group(2));
+        }
+        String raw = relevant.toString();
+        String purpose = plain(raw);
+        if (purpose.isEmpty())
+        {
+            return null;
+        }
+        if (purpose.length() > 2600)
+        {
+            purpose = purpose.substring(0, 2600) + "...";
+        }
+        Set<String> linkedPages = new LinkedHashSet<>();
+        Matcher plinks = PLINK.matcher(raw);
+        while (plinks.find() && linkedPages.size() < MAX_LINKED_USES)
+        {
+            linkedPages.add(plinks.group(1).trim());
+        }
+        Matcher links = WIKI_LINK.matcher(raw);
+        while (links.find() && linkedPages.size() < MAX_LINKED_USES)
+        {
+            String linked = links.group(1).trim();
+            if (!linked.isEmpty() && !linked.equalsIgnoreCase(title) &&
+                !linked.toLowerCase().startsWith("file:"))
+            {
+                linkedPages.add(linked);
+            }
+        }
+        WikiSource source = new WikiSource(title + " - Purpose",
+            sourceUrl.replaceFirst("#.*$", ""), purpose);
+        return new UsesGrounding(source, new ArrayList<>(linkedPages));
+    }
+
+    private static String plain(String text)
+    {
+        return text
             .replaceAll("(?is)<ref\\b[^>]*>.*?</ref>|<ref\\b[^>]*/>", " ")
             .replaceAll("(?i)\\{\\{\\s*plink\\s*\\|\\s*([^|}]+)[^}]*\\}\\}", "$1")
             .replaceAll("(?is)\\{\\{[^{}]{0,1000}\\}\\}", " ")
@@ -136,13 +193,41 @@ final class WikiPurposeExpander
             .replace("'''", "").replace("''", "")
             .replaceAll("(?m)^[*#:;]+\\s*", "- ")
             .replaceAll("\\s+", " ").trim();
-        if (plain.length() > 2200)
+    }
+
+    private static String stripLeadingTemplates(String text)
+    {
+        String value = text == null ? "" : text.trim();
+        while (value.startsWith("{{"))
         {
-            plain = plain.substring(0, 2200) + "...";
+            int depth = 0;
+            int end = -1;
+            for (int i = 0; i + 1 < value.length(); i++)
+            {
+                String pair = value.substring(i, i + 2);
+                if ("{{".equals(pair))
+                {
+                    depth++;
+                    i++;
+                }
+                else if ("}}".equals(pair))
+                {
+                    depth--;
+                    i++;
+                    if (depth == 0)
+                    {
+                        end = i + 1;
+                        break;
+                    }
+                }
+            }
+            if (end < 0)
+            {
+                break;
+            }
+            value = value.substring(end).trim();
         }
-        WikiSource source = new WikiSource(title + " - " + heading,
-            sourceUrl.replaceFirst("#.*$", "") + "#" + heading, plain);
-        return new UsesGrounding(source, new ArrayList<>(linkedPages));
+        return value;
     }
 
     void cancel()

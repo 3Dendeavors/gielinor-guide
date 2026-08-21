@@ -52,7 +52,22 @@ public final class TravelIntentResolver
             .replaceAll("[^a-z0-9]+", " ").trim();
         return normalized.contains("get there") || normalized.contains("go there") ||
             normalized.contains("route there") || normalized.contains("directions there") ||
-            normalized.contains("fastest way there") || normalized.contains("take me there");
+            normalized.contains("fastest way there") || normalized.contains("take me there") ||
+            normalized.matches("^(?:(?:what s|whats|what is|show me|give me) )?" +
+                "(?:(?:the|teh) )?(?:route|directions|path)(?: from here)?$");
+    }
+
+    public boolean isDestinationSeeking(String question)
+    {
+        if (extractDestination(question).isPresent())
+        {
+            return true;
+        }
+        String normalized = question == null ? "" : question.toLowerCase(Locale.ENGLISH)
+            .replaceAll("[^a-z0-9]+", " ").trim();
+        return normalized.startsWith("where ") ||
+            normalized.matches(".*\\bhow (?:do|can|should) i (?:get to|reach|travel to)\\b.*") ||
+            normalized.matches(".*\\b(?:what|which) (?:place|location|route)\\b.*");
     }
 
     private static boolean isPronoun(String destination)

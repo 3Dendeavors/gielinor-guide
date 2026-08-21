@@ -11,16 +11,24 @@ public final class VerifiedLocation
     private final String name;
     private final List<String> aliases;
     private final WorldPoint worldPoint;
+    private final WorldPoint routeWorldPoint;
     private final String guidance;
     private final String sourceUrl;
 
     public VerifiedLocation(String id, String name, List<String> aliases, WorldPoint worldPoint,
         String guidance, String sourceUrl)
     {
+        this(id, name, aliases, worldPoint, worldPoint, guidance, sourceUrl);
+    }
+
+    public VerifiedLocation(String id, String name, List<String> aliases, WorldPoint worldPoint,
+        WorldPoint routeWorldPoint, String guidance, String sourceUrl)
+    {
         this.id = Objects.requireNonNull(id);
         this.name = Objects.requireNonNull(name);
         this.aliases = Collections.unmodifiableList(aliases);
         this.worldPoint = Objects.requireNonNull(worldPoint);
+        this.routeWorldPoint = Objects.requireNonNull(routeWorldPoint);
         this.guidance = Objects.requireNonNull(guidance);
         this.sourceUrl = Objects.requireNonNull(sourceUrl);
     }
@@ -43,6 +51,17 @@ public final class VerifiedLocation
     public WorldPoint getWorldPoint()
     {
         return worldPoint;
+    }
+
+    public WorldPoint getRouteWorldPoint()
+    {
+        return routeWorldPoint;
+    }
+
+    public VerifiedLocation withRouteWorldPoint(WorldPoint routePoint)
+    {
+        return new VerifiedLocation(id, name, aliases, worldPoint, routePoint,
+            guidance, sourceUrl);
     }
 
     public String getGuidance()

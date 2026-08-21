@@ -17,6 +17,8 @@ public class SlayerTaskIntentResolverTest
         assertTrue(resolver.supports("help me finish my slayer task", Collections.emptyList()));
         assertTrue(resolver.supports("whats the safest way to do this slayer assignment", Collections.emptyList()));
         assertTrue(resolver.supports("where are the monsters for my current task", Collections.emptyList()));
+        assertTrue(resolver.supports(
+            "how do i get to bloodvelds for my slayer task", Collections.emptyList()));
         assertFalse(resolver.supports("what is the fastest way to train slayer", Collections.emptyList()));
         assertFalse(resolver.supports("which slayer master should I use for points?",
             Collections.emptyList()));
@@ -33,5 +35,10 @@ public class SlayerTaskIntentResolverTest
             new GuideMessage(GuideMessage.Role.USER, "help with my slayer task"),
             new GuideMessage(GuideMessage.Role.ASSISTANT, "Your Slayer assignment is aberrant spectres."));
         assertTrue(resolver.supports("where do i fight them safely", history));
+        assertTrue(resolver.supports("what are bloodvelds weak to", history));
+        assertTrue(resolver.supports("show me their defence stats", history));
+        assertTrue(resolver.supports("help me do this", history));
+        assertTrue(resolver.supports("what's the best way to finish this?", history));
+        assertFalse(resolver.supports("what is vorkath weak to", Collections.emptyList()));
     }
 }

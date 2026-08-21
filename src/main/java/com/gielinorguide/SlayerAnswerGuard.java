@@ -4,40 +4,40 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /** Prevents an incomplete model answer from discarding verified Slayer evidence. */
 final class SlayerAnswerGuard
 {
-    private static final Pattern CONTEXT_FIELD = Pattern.compile(
-        "(?im)^-\\s*(Task|Remaining|Assigned area|Equipment):\\s*(.+)$");
-    private static final Pattern EVIDENCE_FIELD = Pattern.compile(
-        "(?im)^-\\s*(attack style|elemental weakness|elemental weakness bonus):\\s*(.+)$");
-    private static final Pattern REQUIRED_ITEMS = Pattern.compile(
-        "(?i)\\b(?:an?\\s+)?([a-z][a-z '()-]{1,35}(?:\\s+or\\s+[a-z][a-z '()-]{1,35})?)\\s+is required\\b");
     private final LocationResolver locationResolver;
-    private final TravelResolver travelResolver;
 
-    SlayerAnswerGuard(LocationResolver locationResolver, TravelResolver travelResolver)
+    SlayerAnswerGuard(LocationResolver locationResolver)
     {
         this.locationResolver = locationResolver;
-        this.travelResolver = travelResolver;
     }
 
     Result enforce(String answer, String playerContext, WikiResult wikiResult,
         List<VerifiedLocation> verifiedDestinations)
     {
+        return enforce("", answer, playerContext, wikiResult, verifiedDestinations);
+    }
+
+    Result enforce(String question, String answer, String playerContext,
+        WikiResult wikiResult, List<VerifiedLocation> verifiedDestinations)
+    {
         List<VerifiedLocation> availableDestinations =
             new ArrayList<>(verifiedDestinations);
-        Facts facts = facts(playerContext, wikiResult, availableDestinations);
+        SlayerFacts facts = SlayerEvidenceParser.parse(playerContext, wikiResult, availableDestinations);
         applyReviewedFallback(facts, availableDestinations);
+        if (isWeaknessQuestion(question))
+        {
+            return enforceFocusedWeakness(answer, facts);
+        }
         applyAssignedAreaPreference(facts, availableDestinations);
         VerifiedLocation destination = selectDestination(facts.assignedArea,
             availableDestinations);
         List<VerifiedLocation> destinations = destination == null
             ? Collections.emptyList() : Collections.singletonList(destination);
-        if (isComplete(answer, facts))
+        if (isComplete(answer, facts, destination))
         {
             return new Result(answer, destinations, false);
         }
@@ -45,7 +45,8 @@ final class SlayerAnswerGuard
         return new Result(fallback(facts, destination), destinations, true);
     }
 
-    private static boolean isComplete(String answer, Facts facts)
+    private static boolean isComplete(String answer, SlayerFacts facts,
+        VerifiedLocation destination)
     {
         String normalized = normalize(answer);
         if (normalized.contains("couldn t verify") ||
@@ -59,14 +60,13 @@ final class SlayerAnswerGuard
         {
             return false;
         }
-        if (!facts.preferredDestinationId.isEmpty() &&
-            !containsDestination(answer,
-                destinationsWithId(facts.destinations, facts.preferredDestinationId)))
+        if (destination != null && !containsDestination(answer,
+            Collections.singletonList(destination)))
         {
             return false;
         }
-        if (facts.preferredDestinationId.isEmpty() && !facts.destinations.isEmpty() &&
-            !containsDestination(answer, facts.destinations))
+        if (destination == null && hasAssignedArea(facts.assignedArea) &&
+            containsDestination(answer, facts.destinations))
         {
             return false;
         }
@@ -80,15 +80,201 @@ final class SlayerAnswerGuard
         {
             return false;
         }
+        if (facts.hasDefensiveStats() && !mentionsConventionalDefence(normalized))
+        {
+            return false;
+        }
+        if (facts.hasDefensiveStats() && facts.weakness.isEmpty() &&
+            !mentionsNoElementalWeakness(normalized))
+        {
+            return false;
+        }
+        if (normalize(facts.beneficialGearSentence).contains("demonbane") &&
+            !normalized.contains("demonbane"))
+        {
+            return false;
+        }
         if (!facts.requiredItems.isEmpty() &&
             !containsAny(normalized, facts.requiredItems))
+        {
+            return false;
+        }
+        if (!facts.recommendedTarget.isEmpty() &&
+            !normalized.contains(normalize(facts.recommendedTarget)))
+        {
+            return false;
+        }
+        if (!facts.targetRecommendationSentence.isEmpty() &&
+            !hasTargetRationale(normalized))
+        {
+            return false;
+        }
+        if (destination == null && !facts.travelAnchor.isEmpty() &&
+            !normalized.contains(normalize(facts.travelAnchor)))
+        {
+            return false;
+        }
+        if (destination == null && facts.travelAnchor.isEmpty() &&
+            !facts.travelSentence.isEmpty() &&
+            !hasTravelGuidance(normalized))
+        {
+            return false;
+        }
+        if (!facts.offensiveAnchors.isEmpty() &&
+            !containsAny(normalized, facts.offensiveAnchors))
+        {
+            return false;
+        }
+        if (!facts.protectionPrayer.isEmpty() &&
+            !normalized.contains(normalize(facts.protectionPrayer)))
+        {
+            return false;
+        }
+        if (facts.hasZeroDamageMetalDragonPlan &&
+            (!normalized.contains("super antifire") ||
+                !normalized.contains("regular antifire") ||
+                !normalized.contains("protect from melee") ||
+                !mentionsMeleePrayerPosition(normalized)))
+        {
+            return false;
+        }
+        if (!facts.xpPriorityVariant.isEmpty() &&
+            normalized.contains(normalize(facts.xpPriorityVariant)))
+        {
+            return false;
+        }
+        if (!facts.cannonSentence.isEmpty() && !normalized.contains("cannon"))
         {
             return false;
         }
         return true;
     }
 
-    private String fallback(Facts facts, VerifiedLocation destination)
+    private static Result enforceFocusedWeakness(String answer, SlayerFacts facts)
+    {
+        String normalized = normalize(answer);
+        boolean refusal = normalized.contains("couldn t verify") ||
+            normalized.contains("could not verify") || normalized.contains("won t guess") ||
+            normalized.contains("will not guess");
+        boolean complete = !refusal &&
+            (!facts.hasDefensiveStats() || mentionsConventionalDefence(normalized)) &&
+            (facts.weakness.isEmpty()
+                ? !facts.hasDefensiveStats() || mentionsNoElementalWeakness(normalized)
+                : normalized.contains(normalize(facts.weakness))) &&
+            (!normalize(facts.beneficialGearSentence).contains("demonbane") ||
+                normalized.contains("demonbane"));
+        if (complete)
+        {
+            return new Result(answer, Collections.emptyList(), false);
+        }
+        return new Result(focusedWeaknessFallback(facts), Collections.emptyList(), true);
+    }
+
+    private static String focusedWeaknessFallback(SlayerFacts facts)
+    {
+        String subject = facts.task.isEmpty() ? "This monster" : facts.task;
+        StringBuilder answer = new StringBuilder();
+        if (normalize(facts.beneficialGearSentence).contains("demonbane"))
+        {
+            answer.append(subject).append(" are susceptible to demonbane, but that is an " +
+                "optional specialty benefit rather than the only viable weapon choice.\n\n");
+        }
+        else
+        {
+            answer.append("Here are the verified offensive weakness stats for ")
+                .append(subject).append(".\n\n");
+        }
+        if (facts.hasDefensiveStats())
+        {
+            answer.append("- Conventional defence: ")
+                .append(conventionalDefenceSummary(facts)).append(".\n");
+        }
+        if (facts.weakness.isEmpty())
+        {
+            if (facts.hasDefensiveStats())
+            {
+                answer.append("- Elemental: The Wiki lists no elemental weakness.\n");
+            }
+        }
+        else
+        {
+            answer.append("- Elemental: ").append(facts.weakness);
+            if (!facts.weaknessBonus.isEmpty())
+            {
+                answer.append(" (").append(facts.weaknessBonus.replace("%", ""))
+                    .append("%)");
+            }
+            answer.append(".\n");
+        }
+        if (!facts.beneficialGearSentence.isEmpty())
+        {
+            answer.append("- Specialty: ").append(facts.beneficialGearSentence);
+            if (normalize(facts.beneficialGearSentence).contains("demonbane"))
+            {
+                answer.append(" Use it if you own a worthwhile option; otherwise use your " +
+                    "strongest conventional setup.");
+            }
+            answer.append('\n');
+        }
+        if (facts.hasEqualStyleDefences())
+        {
+            answer.append("- Practical choice: Every listed attack-style defence bonus is ")
+                .append(facts.stabDefence)
+                .append(", so none gets a bonus-stat advantage; use the normal setup that " +
+                    "gives you the best damage.");
+        }
+        return answer.toString().trim();
+    }
+
+    private static boolean isWeaknessQuestion(String question)
+    {
+        String normalized = normalize(question);
+        return normalized.matches(".*\\bweak(?:ness|nesses)?\\b.*") ||
+            normalized.matches(".*\\bweak to\\b.*") ||
+            normalized.matches(".*\\b(?:defence|defense) (?:stat|stats|bonus|bonuses)\\b.*") ||
+            normalized.matches(".*\\b(?:best|which|what) (?:attack )?style\\b.*");
+    }
+
+    private static boolean mentionsConventionalDefence(String normalizedAnswer)
+    {
+        return (normalizedAnswer.contains("defence") || normalizedAnswer.contains("defense")) &&
+            (normalizedAnswer.contains("stab") || normalizedAnswer.contains("slash") ||
+                normalizedAnswer.contains("crush") || normalizedAnswer.contains("ranged") ||
+                normalizedAnswer.contains("magic level"));
+    }
+
+    private static boolean mentionsNoElementalWeakness(String normalizedAnswer)
+    {
+        return normalizedAnswer.contains("no elemental weakness") ||
+            normalizedAnswer.contains("doesn t have an elemental weakness") ||
+            normalizedAnswer.contains("does not have an elemental weakness") ||
+            normalizedAnswer.contains("without an elemental weakness");
+    }
+
+    private static String conventionalDefenceSummary(SlayerFacts facts)
+    {
+        List<String> values = new ArrayList<>();
+        addStat(values, "Defence level", facts.defenceLevel);
+        addStat(values, "Magic level", facts.magicLevel);
+        addStat(values, "stab", facts.stabDefence);
+        addStat(values, "slash", facts.slashDefence);
+        addStat(values, "crush", facts.crushDefence);
+        addStat(values, "magic", facts.magicDefence);
+        addStat(values, "light ranged", facts.lightRangedDefence);
+        addStat(values, "standard ranged", facts.standardRangedDefence);
+        addStat(values, "heavy ranged", facts.heavyRangedDefence);
+        return String.join(", ", values);
+    }
+
+    private static void addStat(List<String> values, String label, String value)
+    {
+        if (!value.isEmpty())
+        {
+            values.add(label + " " + value);
+        }
+    }
+
+    private String fallback(SlayerFacts facts, VerifiedLocation destination)
     {
         StringBuilder answer = new StringBuilder();
         boolean hasGuidance = false;
@@ -104,15 +290,139 @@ final class SlayerAnswerGuard
             answer.append(".\n\n");
         }
 
+        if (!facts.targetRecommendationSentence.isEmpty())
+        {
+            hasGuidance = true;
+            answer.append("- Fast task / points: Kill ")
+                .append(facts.recommendedTarget);
+            if (destination != null)
+            {
+                answer.append(" at ").append(destination.getName());
+            }
+            answer.append(". This is the Wiki's fast-completion recommendation.\n");
+        }
+
+        if (!facts.offensiveStyleSentence.isEmpty() || !facts.weakness.isEmpty() ||
+            facts.hasDefensiveStats())
+        {
+            hasGuidance = true;
+            answer.append("- Offense: ");
+            if (!facts.offensiveStyleSentence.isEmpty())
+            {
+                answer.append(facts.offensiveStyleSentence).append(' ');
+            }
+            if (!facts.weakness.isEmpty())
+            {
+                answer.append("Elemental weakness: ").append(facts.weakness);
+                if (!facts.weaknessBonus.isEmpty())
+                {
+                    answer.append(" (").append(facts.weaknessBonus.replace("%", ""))
+                        .append("%)");
+                }
+                answer.append(". Use that element's spells if choosing Magic; a powered " +
+                    "staff does not automatically trigger an elemental weakness.");
+            }
+            if (facts.hasDefensiveStats())
+            {
+                if (answer.charAt(answer.length() - 1) != ' ')
+                {
+                    answer.append(' ');
+                }
+                answer.append("Conventional defence stats: ")
+                    .append(conventionalDefenceSummary(facts)).append('.');
+                if (facts.weakness.isEmpty())
+                {
+                    answer.append(" The Wiki lists no elemental weakness.");
+                }
+                if (facts.hasEqualStyleDefences())
+                {
+                    answer.append(" The listed attack-style bonuses are tied, so use your " +
+                        "strongest normal damage setup if you are not using specialty gear.");
+                }
+            }
+            answer.append('\n');
+        }
+        if (!facts.beneficialGearSentence.isEmpty())
+        {
+            hasGuidance = true;
+            answer.append("- Useful gear: ").append(facts.beneficialGearSentence).append('\n');
+        }
+        if (!facts.cannonSentence.isEmpty())
+        {
+            hasGuidance = true;
+            answer.append("- Task setup: ").append(facts.assignedArea)
+                .append(" allows a dwarf multicannon. ");
+            if (!facts.cannonballCount.isEmpty())
+            {
+                answer.append("Your shared item context lists ")
+                    .append(facts.cannonballCount).append(" steel cannonballs; ");
+            }
+            answer.append("bring the cannon parts and cannonballs for faster task completion.\n");
+        }
+
+        if (!facts.attackStyle.isEmpty() || !facts.requiredSentence.isEmpty() ||
+            !facts.protectionPrayerSentence.isEmpty())
+        {
+            hasGuidance = true;
+            answer.append("- Defence: ");
+            if (!facts.attackStyle.isEmpty())
+            {
+                answer.append("They attack with ").append(facts.attackStyle).append(". ");
+            }
+            if (facts.hasZeroDamageMetalDragonPlan)
+            {
+                answer.append("Best if available: use a super antifire potion by itself " +
+                    "and stay outside melee range; this zero-damage ranged or Magic setup " +
+                    "gives full metallic-dragonfire protection and frees the shield slot " +
+                    "for offensive gear. The cheaper full-protection alternative is an " +
+                    "anti-dragon shield plus a regular antifire potion. If you fight in " +
+                    "melee range instead, keep either full dragonfire setup active and use " +
+                    "Protect from Melee to block the melee hits. Protect from Magic does " +
+                    "not reduce metallic dragonfire. ");
+            }
+            if (!facts.requiredSentence.isEmpty())
+            {
+                String equipped = equippedRequiredItem(facts.equipment, facts.requiredItems);
+                if (!equipped.isEmpty())
+                {
+                    answer.append("Your ").append(equipped).append(" is already equipped. ");
+                }
+                answer.append(facts.requiredSentence);
+            }
+            if (!facts.hasZeroDamageMetalDragonPlan &&
+                !facts.protectionPrayerSentence.isEmpty() &&
+                !normalize(facts.requiredSentence).contains(
+                    normalize(facts.protectionPrayerSentence)))
+            {
+                answer.append(' ').append(facts.protectionPrayerSentence);
+            }
+            else if (!facts.hasZeroDamageMetalDragonPlan &&
+                facts.protectionPrayerSentence.isEmpty() &&
+                normalize(facts.attackStyle).contains("slash"))
+            {
+                answer.append(" Stay at range to avoid their melee attack; use Protect from " +
+                    "Melee only if fighting next to them.");
+            }
+            answer.append('\n');
+        }
+
         if (destination != null)
         {
             hasGuidance = true;
-            answer.append("- Go to: ").append(destination.getName())
-                .append(". The automatic Shortest Path route ")
-                .append(destination.getGuidance().contains("final objective")
-                    ? "targets a verified monster spawn inside.\n"
-                    : "uses this assignment location.\n");
-            appendTravelOptions(answer, destination);
+            if (!destination.getRouteWorldPoint().equals(destination.getWorldPoint()))
+            {
+                answer.append("- Route: Shortest Path routes to the verified entrance first, " +
+                    "then retargets ").append(destination.getName())
+                    .append(" after you enter.\n");
+            }
+            else
+            {
+                answer.append("- Route: Shortest Path handles navigation to ")
+                    .append(destination.getName()).append("; the route target ")
+                    .append(destination.getGuidance().contains("final objective")
+                        ? "is a verified monster spawn inside.\n"
+                        : "is the verified assignment location.\n");
+            }
             if (!facts.routeInstruction.isEmpty())
             {
                 answer.append("- Inside route: ").append(facts.routeInstruction).append('\n');
@@ -123,61 +433,25 @@ final class SlayerAnswerGuard
             hasGuidance = true;
             answer.append("- Location: ").append(facts.locationSentence).append('\n');
         }
+        if (destination == null && !facts.travelSentence.isEmpty())
+        {
+            hasGuidance = true;
+            answer.append("- Getting there: ").append(facts.travelSentence).append('\n');
+        }
         if (!facts.riskSentence.isEmpty())
         {
             hasGuidance = true;
             answer.append("- Risk: ").append(facts.riskSentence).append('\n');
         }
-        if (!facts.accessSentence.isEmpty())
+        String accessSummary = conciseAccessSummary(facts);
+        if (!accessSummary.isEmpty())
         {
             hasGuidance = true;
-            answer.append("- Access: ").append(facts.accessSentence).append('\n');
+            answer.append("- Conditional access: ").append(accessSummary).append('\n');
         }
-        if (!facts.requiredSentence.isEmpty())
-        {
-            hasGuidance = true;
-            String equipped = equippedRequiredItem(facts.equipment, facts.requiredItems);
-            answer.append("- Protection: ");
-            if (!equipped.isEmpty())
-            {
-                answer.append("Your ").append(equipped).append(" is already equipped. ");
-            }
-            answer.append(facts.requiredSentence);
-            if (!facts.protectionPrayerSentence.isEmpty() &&
-                !normalize(facts.requiredSentence).contains(
-                    normalize(facts.protectionPrayerSentence)))
-            {
-                answer.append(' ').append(facts.protectionPrayerSentence);
-            }
-            answer.append('\n');
-        }
-        else if (!facts.protectionPrayerSentence.isEmpty())
-        {
-            hasGuidance = true;
-            answer.append("- Protection: ").append(facts.protectionPrayerSentence).append('\n');
-        }
-
-        if (!facts.attackStyle.isEmpty() || !facts.weakness.isEmpty())
-        {
-            hasGuidance = true;
-            answer.append("- Combat: ");
-            if (!facts.attackStyle.isEmpty())
-            {
-                answer.append("They attack with ").append(facts.attackStyle).append(". ");
-            }
-            if (!facts.weakness.isEmpty())
-            {
-                answer.append("Elemental weakness: ").append(facts.weakness);
-                if (!facts.weaknessBonus.isEmpty())
-                {
-                    answer.append(" (").append(facts.weaknessBonus.replace("%", ""))
-                        .append("%)");
-                }
-                answer.append(". If using Magic, use that element’s spells rather than assuming a powered staff triggers the weakness.");
-            }
-            answer.append('\n');
-        }
-        if (!facts.combatAdviceSentence.isEmpty())
+        if (!facts.combatAdviceSentence.isEmpty() &&
+            !normalize(facts.combatAdviceSentence).equals(
+                normalize(facts.offensiveStyleSentence)))
         {
             hasGuidance = true;
             answer.append("- Combat option: ").append(facts.combatAdviceSentence).append('\n');
@@ -189,35 +463,13 @@ final class SlayerAnswerGuard
         }
         if (!hasGuidance)
         {
-            answer.append("I couldn't load actionable guidance from the resolved OSRS Wiki page. " +
+            answer.append("I couldn't load actionable guidance from the OSRS Wiki for this task. " +
                 "Try again; the task count alone is not a complete answer.");
         }
         return answer.toString().trim();
     }
 
-    private void appendTravelOptions(StringBuilder answer, VerifiedLocation destination)
-    {
-        List<VerifiedTravelOption> options = travelResolver.forDestination(destination.getId());
-        if (options.isEmpty())
-        {
-            return;
-        }
-        answer.append("- Travel: ").append(options.get(0).getGuidance());
-        if (options.size() > 1)
-        {
-            answer.append(" Otherwise, ")
-                .append(lowercaseFirst(options.get(1).getGuidance()));
-        }
-        answer.append('\n');
-    }
-
-    private static String lowercaseFirst(String value)
-    {
-        return value.isEmpty() ? value : Character.toLowerCase(value.charAt(0)) +
-            value.substring(1);
-    }
-
-    private static void applyAssignedAreaPreference(Facts facts,
+    private static void applyAssignedAreaPreference(SlayerFacts facts,
         List<VerifiedLocation> destinations)
     {
         String normalizedArea = normalize(facts.assignedArea);
@@ -237,12 +489,11 @@ final class SlayerAnswerGuard
         if (!assignedId.isEmpty())
         {
             promoteDestination(destinations, assignedId);
-            facts.preferredDestinationId = assignedId;
             facts.routeInstruction = "";
         }
     }
 
-    private void applyReviewedFallback(Facts facts,
+    private void applyReviewedFallback(SlayerFacts facts,
         List<VerifiedLocation> availableDestinations)
     {
         if (!"aberrant spectres".equals(normalize(facts.task)))
@@ -275,6 +526,7 @@ final class SlayerAnswerGuard
         {
             facts.protectionPrayerSentence =
                 "Use Protect from Magic against their normal attacks.";
+            facts.protectionPrayer = "Protect from Magic";
         }
         if (facts.usefulSupplySentence.isEmpty())
         {
@@ -286,7 +538,6 @@ final class SlayerAnswerGuard
         addDestinationIfMissing(availableDestinations,
             locationResolver.byId("stronghold-slayer-cave"));
         promoteDestination(availableDestinations, "slayer-tower");
-        facts.preferredDestinationId = "slayer-tower";
         facts.routeInstruction =
             "From Canifis, go north-west to Slayer Tower. Enter on the ground floor, then climb the 61 Agility spiked chain to the aberrant spectres on the 1st floor (UK), called the 2nd floor in US numbering.";
     }
@@ -321,118 +572,21 @@ final class SlayerAnswerGuard
         }
     }
 
-    private static List<VerifiedLocation> destinationsWithId(
-        List<VerifiedLocation> destinations, String id)
+    private static boolean mentionsMeleePrayerPosition(String normalizedAnswer)
     {
-        for (VerifiedLocation destination : destinations)
-        {
-            if (id.equals(destination.getId()))
-            {
-                return Collections.singletonList(destination);
-            }
-        }
-        return Collections.emptyList();
+        return normalizedAnswer.contains("melee range") ||
+            normalizedAnswer.contains("outside melee") ||
+            normalizedAnswer.contains("stay at range") ||
+            normalizedAnswer.contains("staying at range") ||
+            normalizedAnswer.contains("from range");
     }
 
-    private static Facts facts(String playerContext, WikiResult wikiResult,
-        List<VerifiedLocation> destinations)
+    private static boolean isCannonSentence(String normalizedSentence)
     {
-        Facts facts = new Facts(destinations);
-        Matcher context = CONTEXT_FIELD.matcher(playerContext == null ? "" : playerContext);
-        while (context.find())
-        {
-            String name = context.group(1).toLowerCase(Locale.ENGLISH);
-            String value = context.group(2).trim();
-            if ("task".equals(name))
-            {
-                facts.task = value;
-            }
-            else if ("remaining".equals(name))
-            {
-                facts.remaining = value;
-            }
-            else if ("assigned area".equals(name))
-            {
-                facts.assignedArea = value;
-            }
-            else if ("equipment".equals(name))
-            {
-                facts.equipment = value;
-            }
-        }
-
-        String grounding = wikiResult == null ? "" : wikiResult.asGroundingText();
-        Matcher evidence = EVIDENCE_FIELD.matcher(grounding);
-        while (evidence.find())
-        {
-            String name = evidence.group(1).toLowerCase(Locale.ENGLISH);
-            String value = evidence.group(2).trim();
-            if ("attack style".equals(name))
-            {
-                facts.attackStyle = value;
-            }
-            else if ("elemental weakness".equals(name))
-            {
-                facts.weakness = value;
-            }
-            else if ("elemental weakness bonus".equals(name))
-            {
-                facts.weaknessBonus = value;
-            }
-        }
-
-        for (String sentence : sentences(grounding))
-        {
-            String lower = normalize(sentence);
-            if (facts.requiredSentence.isEmpty() && lower.contains(" is required"))
-            {
-                facts.requiredSentence = sentence;
-                Matcher required = REQUIRED_ITEMS.matcher(sentence);
-                if (required.find())
-                {
-                    String items = required.group(1).replaceFirst("(?i)^an?\\s+", "");
-                    for (String item : items.split("(?i)\\s+or\\s+"))
-                    {
-                        facts.requiredItems.add(item.trim());
-                    }
-                }
-            }
-            if (facts.protectionPrayerSentence.isEmpty() &&
-                lower.contains("protect from"))
-            {
-                facts.protectionPrayerSentence = sentence;
-            }
-            if (facts.usefulSupplySentence.isEmpty() &&
-                (lower.contains("herb sack") || lower.contains("seed box") ||
-                    lower.contains("emergency teleport") || lower.contains("bring food")))
-            {
-                facts.usefulSupplySentence = sentence;
-            }
-            if (facts.locationSentence.isEmpty() &&
-                (lower.contains(" found in ") || lower.contains(" located in ") ||
-                    lower.startsWith("found in ") || lower.startsWith("located in ")))
-            {
-                facts.locationSentence = sentence;
-            }
-            if (facts.riskSentence.isEmpty() &&
-                (lower.contains(" wilderness") || lower.contains("player killer")))
-            {
-                facts.riskSentence = sentence;
-            }
-            if (facts.accessSentence.isEmpty() &&
-                (lower.contains("monkey bars") ||
-                    (lower.contains("requires") && lower.contains("agility"))))
-            {
-                facts.accessSentence = sentence;
-            }
-            if (facts.combatAdviceSentence.isEmpty() &&
-                lower.contains("recommended to use") &&
-                (lower.contains("weapon") || lower.contains("magic")))
-            {
-                facts.combatAdviceSentence = sentence;
-            }
-        }
-        return facts;
+        return normalizedSentence.contains("allows for a cannon") ||
+            normalizedSentence.contains("cannon may be used") ||
+            normalizedSentence.contains("multicannon can be used") ||
+            normalizedSentence.contains("allows a cannon");
     }
 
     private static boolean hasActionableGuidance(String normalizedAnswer)
@@ -445,20 +599,22 @@ final class SlayerAnswerGuard
             "location|found|safespot|wilderness|teleport|prayer|gear|route|protect)\\b.*");
     }
 
-    private static List<String> sentences(String text)
+    private static boolean hasTravelGuidance(String normalizedAnswer)
     {
-        List<String> sentences = new ArrayList<>();
-        for (String value : text.split("(?<=[.!?])\\s+|\\r?\\n"))
-        {
-            String sentence = value.replaceFirst("^EXCERPT:\\s*", "")
-                .replaceFirst("^[-*]\\s*", "").trim();
-            if (sentence.length() >= 12 && sentence.length() <= 350 &&
-                !sentence.startsWith("SOURCE:") && !sentence.startsWith("URL:"))
-            {
-                sentences.add(sentence);
-            }
-        }
-        return sentences;
+        return normalizedAnswer.matches(".*\\b(?:travel|route|teleport|fairy ring|walk|run|" +
+            "shortest path|ship)\\b.*");
+    }
+
+    private static boolean hasTargetRationale(String normalizedAnswer)
+    {
+        return normalizedAnswer.matches(".*\\b(?:fast|quick|easy|weak|combat level|xp|" +
+            "experience|kill speed|cannonable)\\b.*");
+    }
+
+    private static boolean hasAssignedArea(String assignedArea)
+    {
+        String normalizedArea = normalize(assignedArea);
+        return !normalizedArea.isEmpty() && !normalizedArea.startsWith("none");
     }
 
     private static VerifiedLocation selectDestination(String assignedArea,
@@ -478,6 +634,7 @@ final class SlayerAnswerGuard
                     return destination;
                 }
             }
+            return null;
         }
         return destinations.get(0);
     }
@@ -485,20 +642,25 @@ final class SlayerAnswerGuard
     private static boolean matchesAssignedArea(String normalizedArea,
         VerifiedLocation destination)
     {
-        if (normalizedArea.contains(normalize(destination.getName())) ||
-            normalize(destination.getName()).contains(normalizedArea))
+        if (containsNormalizedPhrase(normalizedArea, normalize(destination.getName())) ||
+            containsNormalizedPhrase(normalize(destination.getName()), normalizedArea))
         {
             return true;
         }
         for (String alias : destination.getAliases())
         {
-            if (normalizedArea.contains(normalize(alias)) ||
-                normalize(alias).contains(normalizedArea))
+            if (containsNormalizedPhrase(normalizedArea, normalize(alias)) ||
+                containsNormalizedPhrase(normalize(alias), normalizedArea))
             {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean containsNormalizedPhrase(String value, String phrase)
+    {
+        return !phrase.isEmpty() && (" " + value + " ").contains(" " + phrase + " ");
     }
 
     private static boolean containsDestination(String answer,
@@ -525,6 +687,29 @@ final class SlayerAnswerGuard
             }
         }
         return false;
+    }
+
+    private static String conciseAccessSummary(SlayerFacts facts)
+    {
+        if (facts.accessSentences.isEmpty())
+        {
+            return "";
+        }
+        if (containsAny("axe", facts.accessAnchors))
+        {
+            String fee = "";
+            for (String anchor : facts.accessAnchors)
+            {
+                if (anchor.matches("[0-9][0-9,]*"))
+                {
+                    fee = anchor;
+                    break;
+                }
+            }
+            return "If Shortest Path uses the north entrance, bring an axe" +
+                (fee.isEmpty() ? "." : " and " + fee + " coins.");
+        }
+        return facts.accessSentences.get(0);
     }
 
     private static String equippedRequiredItem(String equipment, List<String> requiredItems)
@@ -572,33 +757,6 @@ final class SlayerAnswerGuard
         boolean wasReplaced()
         {
             return replaced;
-        }
-    }
-
-    private static final class Facts
-    {
-        private final List<VerifiedLocation> destinations;
-        private final List<String> requiredItems = new ArrayList<>();
-        private String task = "";
-        private String remaining = "";
-        private String assignedArea = "";
-        private String equipment = "";
-        private String attackStyle = "";
-        private String weakness = "";
-        private String weaknessBonus = "";
-        private String requiredSentence = "";
-        private String protectionPrayerSentence = "";
-        private String usefulSupplySentence = "";
-        private String preferredDestinationId = "";
-        private String routeInstruction = "";
-        private String locationSentence = "";
-        private String riskSentence = "";
-        private String accessSentence = "";
-        private String combatAdviceSentence = "";
-
-        Facts(List<VerifiedLocation> destinations)
-        {
-            this.destinations = destinations;
         }
     }
 }

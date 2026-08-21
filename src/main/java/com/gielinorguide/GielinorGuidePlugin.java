@@ -2,6 +2,7 @@ package com.gielinorguide;
 
 import com.google.gson.Gson;
 import com.google.inject.Provides;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Collections;
@@ -70,7 +71,6 @@ public final class GielinorGuidePlugin extends Plugin
     private final ConversationState conversation = new ConversationState();
     private final LocationResolver locationResolver = new LocationResolver();
     private final TravelResolver travelResolver = new TravelResolver();
-    private final LocalTravelAdvisor localTravelAdvisor = new LocalTravelAdvisor(locationResolver);
     private final LocalMapIntentResolver localMapIntentResolver =
         new LocalMapIntentResolver(locationResolver);
     private final TravelIntentResolver travelIntentResolver = new TravelIntentResolver();
@@ -105,11 +105,10 @@ public final class GielinorGuidePlugin extends Plugin
     {
         if (playerContextProvider != null)
         {
-            playerContextProvider.updateLocalSnapshot(
-                event.getContainerId(), event.getItemContainer());
             if (event.getContainerId() == InventoryID.BANK &&
                 (config.shareAllContext() || config.shareBank()) && panel != null)
             {
+                playerContextProvider.updateBankSnapshot(event.getItemContainer());
                 SwingUtilities.invokeLater(() ->
                 {
                     panel.setBankContextStatus(true, playerContextProvider.hasBankSnapshot());
@@ -156,11 +155,6 @@ public final class GielinorGuidePlugin extends Plugin
     {
         net.runelite.api.coords.WorldPoint location = client.getLocalPlayer() == null
             ? null : client.getLocalPlayer().getWorldLocation();
-        if (playerContextProvider != null)
-        {
-            playerContextProvider.updateMagicLevel(client.getRealSkillLevel(Skill.MAGIC));
-            playerContextProvider.updateLocation(location);
-        }
         VerifiedLocation interiorObjective = finalObjectiveRouteTracker.update(location);
         if (interiorObjective != null)
         {
@@ -168,7 +162,7 @@ public final class GielinorGuidePlugin extends Plugin
             {
                 if (running && panel != null)
                 {
-                    scheduleAutomaticRoute(interiorObjective);
+                    scheduleAutomaticRoute(interiorObjective, true);
                 }
             });
         }
@@ -294,52 +288,6 @@ public final class GielinorGuidePlugin extends Plugin
             {
                 SlayerTaskSnapshot task = SlayerTaskSnapshot.from(client);
                 SwingUtilities.invokeLater(() -> handleSlayerQuestion(question, task));
-            });
-            return;
-        }
-        List<GuideMessage> history = conversation.snapshot();
-        if (localTravelAdvisor.supports(question, history))
-        {
-            conversation.addUserMessage(question);
-            panel.setLoading(true);
-            panel.setStatus("Checking your inventory and bank locally...");
-            playerContextProvider.captureTravelContext(context ->
-            {
-                GuideResponse response = localTravelAdvisor.answer(question, history, context);
-                SwingUtilities.invokeLater(() ->
-                {
-                    handleSuccess(response);
-                    if (!response.getDestinations().isEmpty())
-                    {
-                        VerifiedLocation destination = response.getDestinations().get(0);
-                        if (response.getRouting() == GuideResponse.Routing.ROUTE_NOW)
-                        {
-                            IntegrationStatus integrations = integrationStatus();
-                            if (integrations.isShortestPathReady())
-                            {
-                                scheduleAutomaticRoute(destination);
-                            }
-                            else
-                            {
-                                mapMarkerController.show(destination);
-                                panel.setStatus(shortestPathFallbackMessage(integrations));
-                            }
-                        }
-                        else if (response.getRouting() == GuideResponse.Routing.AFTER_PREPARATION)
-                        {
-                            IntegrationStatus integrations = integrationStatus();
-                            if (integrations.isShortestPathReady())
-                            {
-                                scheduleAutomaticRoute(destination);
-                            }
-                            else
-                            {
-                                mapMarkerController.show(destination);
-                                panel.setStatus(shortestPathFallbackMessage(integrations));
-                            }
-                        }
-                    }
-                });
             });
             return;
         }
@@ -493,14 +441,15 @@ public final class GielinorGuidePlugin extends Plugin
 
     private void askVerifiedTravelQuestion(String question, VerifiedLocation destination)
     {
-        lastTravelDestination = destination;
-        sessionDestinations.put(normalizeDestination(destination.getName()), destination);
-        for (String alias : destination.getAliases())
-        {
-            sessionDestinations.put(normalizeDestination(alias), destination);
-        }
+        rememberDestination(destination);
         panel.setStatus("Checking your items and the Wiki's travel guidance...");
-        askOpenAi(question, false, Collections.singletonList(destination), destination);
+        String destinationQuery = destination.getName();
+        if (destinationQuery.contains("(") && !destination.getAliases().isEmpty())
+        {
+            destinationQuery = destination.getAliases().get(0);
+        }
+        askOpenAi(question, false, Collections.singletonList(destination), destination,
+            "", destinationQuery, false);
     }
 
     private void askOpenAi(String question, boolean addUserToConversation,
@@ -565,7 +514,7 @@ public final class GielinorGuidePlugin extends Plugin
                 question, combinedPlayerContext, apiKey, model, verifiedDestinations,
                 wikiQueryOverride,
                 response -> SwingUtilities.invokeLater(() ->
-                    handleOpenAiSuccess(response, autoRouteDestination,
+                    handleOpenAiSuccess(question, response, autoRouteDestination,
                         autoRouteFirstResolvedDestination)),
                 error -> SwingUtilities.invokeLater(() -> handleError(error)));
         });
@@ -597,7 +546,46 @@ public final class GielinorGuidePlugin extends Plugin
             task.asPlayerContext(), task.getWikiPageTitle(), true);
     }
 
-    private void handleOpenAiSuccess(GuideResponse response,
+    private void handleOpenAiSuccess(String question, GuideResponse response,
+        VerifiedLocation autoRouteDestination, boolean autoRouteFirstResolvedDestination)
+    {
+        if (autoRouteDestination == null && response.getDestinations().isEmpty() &&
+            travelIntentResolver.isDestinationSeeking(question))
+        {
+            panel.setStatus("Verifying the recommended destination with the OSRS Wiki...");
+            wikiDestinationClient.resolveFromSources(response.getAnswer(), response.getSources(),
+                destination -> SwingUtilities.invokeLater(() ->
+                {
+                    if (!running || panel == null)
+                    {
+                        return;
+                    }
+                    List<WikiSource> sources = new ArrayList<>(response.getSources());
+                    sources.add(new WikiSource(destination.getName(),
+                        destination.getSourceUrl(), destination.getGuidance()));
+                    GuideResponse verified = new GuideResponse(response.getAnswer(), sources,
+                        Collections.singletonList(destination), response.getRouting());
+                    finishOpenAiSuccess(verified, autoRouteDestination,
+                        autoRouteFirstResolvedDestination ||
+                            travelIntentResolver.isDestinationSeeking(question));
+                }),
+                () -> SwingUtilities.invokeLater(() ->
+                {
+                    if (running && panel != null)
+                    {
+                        finishOpenAiSuccess(response, autoRouteDestination,
+                            autoRouteFirstResolvedDestination ||
+                                travelIntentResolver.isDestinationSeeking(question));
+                    }
+                }));
+            return;
+        }
+        finishOpenAiSuccess(response, autoRouteDestination,
+            autoRouteFirstResolvedDestination ||
+                travelIntentResolver.isDestinationSeeking(question));
+    }
+
+    private void finishOpenAiSuccess(GuideResponse response,
         VerifiedLocation autoRouteDestination, boolean autoRouteFirstResolvedDestination)
     {
         VerifiedLocation routeDestination = autoRouteDestination;
@@ -636,13 +624,19 @@ public final class GielinorGuidePlugin extends Plugin
 
     private void scheduleAutomaticRoute(VerifiedLocation destination)
     {
+        scheduleAutomaticRoute(destination, false);
+    }
+
+    private void scheduleAutomaticRoute(VerifiedLocation destination,
+        boolean finalObjective)
+    {
         int generation = ++automaticRouteGeneration;
         panel.setStatus("Applying Shortest Path route for " + destination.getName() + "...");
         javax.swing.Timer timer = new javax.swing.Timer(350, event ->
         {
             if (running && panel != null && generation == automaticRouteGeneration)
             {
-                routeFromPanel(destination);
+                routeFromPanel(destination, finalObjective);
                 panel.setStatus("Shortest Path route applied automatically for " +
                     destination.getName() + ".");
             }
@@ -657,9 +651,31 @@ public final class GielinorGuidePlugin extends Plugin
         {
             return;
         }
+        if (response.getDestinations().size() == 1)
+        {
+            rememberDestination(response.getDestinations().get(0));
+        }
+        else
+        {
+            for (VerifiedLocation destination : response.getDestinations())
+            {
+                sessionDestinations.put(normalizeDestination(destination.getName()),
+                    destination);
+            }
+        }
         conversation.addAssistantMessage(response.getAnswer());
         panel.addGuideResponse(response);
         panel.setLoading(false);
+    }
+
+    private void rememberDestination(VerifiedLocation destination)
+    {
+        lastTravelDestination = destination;
+        sessionDestinations.put(normalizeDestination(destination.getName()), destination);
+        for (String alias : destination.getAliases())
+        {
+            sessionDestinations.put(normalizeDestination(alias), destination);
+        }
     }
 
     private void handleError(GuideApiException error)
@@ -674,11 +690,23 @@ public final class GielinorGuidePlugin extends Plugin
 
     private void routeFromPanel(VerifiedLocation destination)
     {
+        routeFromPanel(destination, false);
+    }
+
+    private void routeFromPanel(VerifiedLocation destination, boolean finalObjective)
+    {
         IntegrationStatus integrations = integrationStatus();
         if (integrations.isShortestPathReady())
         {
             awaitingRouteTransport = true;
-            mapMarkerController.route(destination);
+            if (finalObjective)
+            {
+                mapMarkerController.routeFinalObjective(destination);
+            }
+            else
+            {
+                mapMarkerController.route(destination);
+            }
             panel.setStatus("Shortest Path route set for " + destination.getName() +
                 ". Open the world map to view it.");
         }

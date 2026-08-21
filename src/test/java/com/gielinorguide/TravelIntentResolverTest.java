@@ -40,5 +40,10 @@ public class TravelIntentResolverTest
     {
         assertFalse(resolver.extractDestination("what's the fastest way there?").isPresent());
         org.junit.Assert.assertTrue(resolver.isTravelFollowUp("what's the fastest way there?"));
+        org.junit.Assert.assertTrue(resolver.isTravelFollowUp("whats teh route?"));
+        org.junit.Assert.assertTrue(resolver.isDestinationSeeking(
+            "where do i go for the giant champion scroll"));
+        org.junit.Assert.assertTrue(resolver.isDestinationSeeking(
+            "where can i fight that monster"));
     }
 }

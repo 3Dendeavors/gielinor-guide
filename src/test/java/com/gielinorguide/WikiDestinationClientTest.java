@@ -1,12 +1,15 @@
 package com.gielinorguide;
 
 import com.google.gson.Gson;
+import java.util.Arrays;
+import java.util.List;
 import net.runelite.api.coords.WorldPoint;
 import okhttp3.OkHttpClient;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class WikiDestinationClientTest
 {
@@ -46,6 +49,14 @@ public class WikiDestinationClientTest
     }
 
     @Test
+    public void selectsFirstUsableEntrancePointAndIgnoresCommentedMaps()
+    {
+        assertEquals(new WorldPoint(2744, 3155, 0),
+            WikiDestinationClient.firstMapPoint(
+                "<!--{{Map|2661,9453}}--> {{Map|2744,3155|2760,3063}}"));
+    }
+
+    @Test
     public void typoCanSelectOneCloseWikiTitleAndUsesPrimaryInfoboxMap()
     {
         VerifiedLocation location = client.parse("winderdote", response("Wintertodt",
@@ -76,12 +87,49 @@ public class WikiDestinationClientTest
                 "==Location==\nA [[games necklace]] teleports directly there.\n==Drops==\nNo."));
     }
 
+    @Test
+    public void discoversGroundedDestinationLinksMentionedInTheAnswer()
+    {
+        String answer = "Take the scroll to Larxus in the basement of Champions' Guild " +
+            "to start the Giant Champion fight.";
+        String sourceJson = response("Giant champion scroll",
+            "https://oldschool.runescape.wiki/w/Giant_champion_scroll",
+            "Bring it to [[Larxus]] in the basement of [[Champions' Guild]]. " +
+                "Then fight the [[Giant Champion]].");
+
+        List<String> candidates = client.destinationCandidates(answer, sourceJson);
+
+        assertEquals("Champions' Guild", candidates.get(0));
+        assertTrue(candidates.contains("Larxus"));
+    }
+
+    @Test
+    public void prefersAContainerLocationOverAnNpcWhenBothHaveVerifiedMaps()
+    {
+        String json = "{\"query\":{\"pages\":[" +
+            page("Champions' Guild", "https://oldschool.runescape.wiki/w/Champions%27_Guild",
+                "{{Infobox Location|map={{Map|x=3190|y=3366}}}}") + "," +
+            page("Larxus", "https://oldschool.runescape.wiki/w/Larxus",
+                "{{Infobox NPC|map={{Map|x=3189|y=9758}}}}") + "]}}";
+
+        VerifiedLocation location = client.parseCandidateDestination(
+            Arrays.asList("Champions' Guild", "Larxus"), json);
+
+        assertEquals("Champions' Guild", location.getName());
+        assertEquals(new WorldPoint(3190, 3366, 0), location.getWorldPoint());
+    }
+
     private static String response(String title, String url, String content)
     {
-        return "{\"query\":{\"pages\":[{\"title\":\"" + title +
+        return "{\"query\":{\"pages\":[" + page(title, url, content) + "]}}";
+    }
+
+    private static String page(String title, String url, String content)
+    {
+        return "{\"title\":\"" + title +
             "\",\"fullurl\":\"" + url +
             "\",\"revisions\":[{\"slots\":{\"main\":{\"content\":\"" +
             content.replace("\\", "\\\\").replace("\"", "\\\"") +
-            "\"}}}]}]}}";
+            "\"}}}]}";
     }
 }

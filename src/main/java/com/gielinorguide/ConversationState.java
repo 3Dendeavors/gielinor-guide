@@ -6,7 +6,7 @@ import java.util.List;
 
 public final class ConversationState
 {
-    private static final int MAX_MESSAGES = 20;
+    private static final int MAX_MESSAGES = 8;
     private final List<GuideMessage> messages = new ArrayList<>();
 
     public synchronized void addUserMessage(String text)
