@@ -57,7 +57,7 @@ public interface GielinorGuideConfig extends Config
     @ConfigItem(
         keyName = "shareAllContext",
         name = "Share all player context",
-        description = "Master opt-in. Includes location, skills, completed quests, inventory, equipment, the latest bank snapshot, and your active Slayer assignment. Public and private chat are never included.",
+        description = "Master opt-in. Includes location, skills, completed quests and diary tiers, inventory, equipment, the latest bank snapshot, and your active Slayer assignment. Public and private chat are never included.",
         warning = THIRD_PARTY_WARNING,
         position = 10,
         section = PLAYER_CONTEXT_SECTION
@@ -95,8 +95,8 @@ public interface GielinorGuideConfig extends Config
 
     @ConfigItem(
         keyName = "shareCompletedQuests",
-        name = "Share completed quests",
-        description = "Includes the names of completed quests with OpenAI requests.",
+        name = "Share quests and diaries",
+        description = "Includes the names of completed quests and achievement diary tiers with OpenAI requests.",
         warning = THIRD_PARTY_WARNING,
         position = 13,
         section = PLAYER_CONTEXT_SECTION

@@ -60,6 +60,8 @@ public class TravelIntentResolverTest
             "walk me through getting a fire cape"));
         org.junit.Assert.assertTrue(resolver.shouldUseShortestPath(
             "how do i access the slayer tower"));
+        org.junit.Assert.assertTrue(resolver.shouldUseShortestPath(
+            "how to get to metal dragons"));
 
         assertFalse(resolver.shouldUseShortestPath("what are ancient shards for"));
         assertFalse(resolver.shouldUseShortestPath("what does protect from magic do"));

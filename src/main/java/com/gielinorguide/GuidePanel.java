@@ -9,7 +9,6 @@ import java.awt.Font;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
-import java.awt.event.MouseWheelEvent;
 import java.util.List;
 import java.util.function.Consumer;
 import javax.swing.AbstractAction;
@@ -59,6 +58,9 @@ public final class GuidePanel extends PluginPanel
     public GuidePanel(Consumer<String> questionHandler, Runnable clearHandler,
         Consumer<VerifiedLocation> mapHandler)
     {
+        // This panel owns a fixed header/composer and a scrollable conversation.
+        // Disable PluginPanel's outer wrapper so the two scroll panes do not nest.
+        super(false);
         this.questionHandler = questionHandler;
         this.clearHandler = clearHandler;
         this.mapHandler = mapHandler;
@@ -91,8 +93,8 @@ public final class GuidePanel extends PluginPanel
         historyScrollPane = new JScrollPane(history);
         historyScrollPane.setBorder(BorderFactory.createEmptyBorder());
         historyScrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        historyScrollPane.setWheelScrollingEnabled(true);
         historyScrollPane.getVerticalScrollBar().setUnitIncrement(16);
-        history.addMouseWheelListener(this::scrollHistory);
         add(historyScrollPane, BorderLayout.CENTER);
 
         JPanel composer = new JPanel(new BorderLayout(0, 5));
@@ -325,7 +327,6 @@ public final class GuidePanel extends PluginPanel
     private void addCard(JPanel card)
     {
         card.setMaximumSize(new Dimension(Integer.MAX_VALUE, card.getPreferredSize().height));
-        installWheelScrolling(card);
         history.add(card);
         history.add(Box.createVerticalStrut(7));
         history.revalidate();
@@ -346,27 +347,6 @@ public final class GuidePanel extends PluginPanel
         Timer bottomFollow = new Timer(75, event -> scrollToBottom());
         bottomFollow.setRepeats(false);
         bottomFollow.start();
-    }
-
-    private void installWheelScrolling(Component component)
-    {
-        component.addMouseWheelListener(this::scrollHistory);
-        if (component instanceof java.awt.Container)
-        {
-            for (Component child : ((java.awt.Container) component).getComponents())
-            {
-                installWheelScrolling(child);
-            }
-        }
-    }
-
-    private void scrollHistory(MouseWheelEvent event)
-    {
-        JScrollBar bar = historyScrollPane.getVerticalScrollBar();
-        int direction = event.getWheelRotation() < 0 ? -1 : 1;
-        int increment = bar.getUnitIncrement(direction);
-        bar.setValue(bar.getValue() + event.getUnitsToScroll() * increment);
-        event.consume();
     }
 
     private void scrollToBottom()

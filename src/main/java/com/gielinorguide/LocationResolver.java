@@ -118,8 +118,16 @@ public final class LocationResolver
                 "ogre city guard in gu'tanoth",
                 "ogre city guards in gu'tanoth"),
             new WorldPoint(2541, 3029, 0),
-            "The OSRS Wiki City guard map data verifies two adjacent guards near Keef at 2541, 3029 and 2541, 3034, plane 0. This route uses the first verified guard pin; either guard can replace a lost Skavid map after Watchtower.",
-            "https://oldschool.runescape.wiki/w/City_guard"));
+            "The OSRS Wiki verifies the Skavid map guards near Keef at 2541, 3029 and 2541, 3034, plane 0. During Watchtower, first assemble the Ogre relic to enter Gu'Tanoth, then bring a rock cake, 20 coins, and a death rune to reach the guards and receive the map. Only after Watchtower is completed can a lost map be reclaimed without the relic, rock cake, or death rune; the four-bridge route still costs 20 coins.",
+            "https://oldschool.runescape.wiki/w/Skavid_map"));
+        add(initial, new VerifiedLocation(
+            "brimhaven-dungeon",
+            "Brimhaven Dungeon",
+            Arrays.asList("brimhaven dungeon", "brimhaven dungeon entrance"),
+            new WorldPoint(2704, 9431, 0),
+            new WorldPoint(2744, 3155, 0),
+            "The OSRS Wiki verifies the metal-dragon area inside Brimhaven Dungeon and the surface entrance west of Brimhaven. Shortest Path must route to the surface entrance at 2744, 3155 rather than the underground objective.",
+            "https://oldschool.runescape.wiki/w/Brimhaven_Dungeon"));
         add(initial, new VerifiedLocation(
             "slayer-tower",
             "Slayer Tower",
@@ -281,7 +289,9 @@ public final class LocationResolver
     {
         String q = normalize(question);
         return containsAny(q, "slayer task", "slayer assignment", "my task",
-            "current task", "finish my task", "do my task");
+            "my new task", "my latest task", "new task", "latest task",
+            "my assignment", "new assignment", "current task", "finish my task",
+            "do my task", "task i just got", "assignment i just got");
     }
 
     public String asGroundingText()

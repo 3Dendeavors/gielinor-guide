@@ -9,8 +9,10 @@ final class SlayerTaskIntentResolver
     {
         String normalized = normalize(question);
         if (normalized.matches(".*\\bslayer (?:task|assignment)\\b.*") ||
-            normalized.matches(".*\\b(?:my|this|current) task\\b.*") ||
-            normalized.matches(".*\\bfinish (?:my |this )?task\\b.*"))
+            normalized.matches(".*\\b(?:my|this|current|new|latest)(?: (?:new|latest|current))? " +
+                "(?:task|assignment)\\b.*") ||
+            normalized.matches(".*\\b(?:task|assignment) i (?:just )?(?:got|received|was assigned)\\b.*") ||
+            normalized.matches(".*\\bfinish (?:my |this )?(?:task|assignment)\\b.*"))
         {
             return true;
         }

@@ -15,6 +15,9 @@ final class GuidePrompt
         "You may use reliable OSRS knowledge to connect the evidence, but do not invent exact current " +
         "requirements, prices, drop rates, coordinates, ownership, or completion state. If one exact fact " +
         "is uncertain, say that briefly and still answer everything the evidence does establish. " +
+        "Treat completion lists as exhaustive: listed quests and diary tiers are completed, and absent " +
+        "entries are unfinished. If a list was not provided, completion is unknown. Never use post-quest " +
+        "instructions for an unfinished quest or recommend a completed diary tier. " +
         "For an active Slayer task, respect the remaining count and assigned-area restriction. In the first " +
         "general task-help answer, include enemy attack types and distinguish normal attack-style defence, " +
         "elemental weakness (or explicitly say none), and optional specialty effects such as demonbane; do not " +

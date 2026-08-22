@@ -48,6 +48,10 @@ public class LocationResolverTest
             resolver.byId("observatory").getWorldPoint());
         assertEquals(new WorldPoint(2541, 3029, 0),
             resolver.byId("skavid-map-city-guards").getWorldPoint());
+        assertEquals(new WorldPoint(2704, 9431, 0),
+            resolver.byId("brimhaven-dungeon").getWorldPoint());
+        assertEquals(new WorldPoint(2744, 3155, 0),
+            resolver.byId("brimhaven-dungeon").getRouteWorldPoint());
         assertEquals(new WorldPoint(3421, 3537, 0),
             resolver.byId("slayer-tower").getWorldPoint());
         assertEquals(new WorldPoint(2428, 3425, 0),
@@ -114,6 +118,19 @@ public class LocationResolverTest
     }
 
     @Test
+    public void metalDragonTravelAnswerCreatesBrimhavenEntranceRoute()
+    {
+        List<VerifiedLocation> result = resolver.resolveForResponse(
+            "how to get to metal dragons",
+            "Metal dragons are in Brimhaven Dungeon, on Karamja.",
+            Collections.emptyList());
+        assertEquals(1, result.size());
+        assertEquals("brimhaven-dungeon", result.get(0).getId());
+        assertEquals(new WorldPoint(2744, 3155, 0),
+            result.get(0).getRouteWorldPoint());
+    }
+
+    @Test
     public void slayerAnswerCreatesRouteForRecommendedVerifiedLocation()
     {
         List<VerifiedLocation> result = resolver.resolveForResponse(
@@ -123,6 +140,17 @@ public class LocationResolverTest
         assertEquals(2, result.size());
         assertEquals("stronghold-slayer-cave", result.get(0).getId());
         assertEquals("slayer-tower", result.get(1).getId());
+    }
+
+    @Test
+    public void newSlayerTaskWordingCreatesRouteForRecommendedLocation()
+    {
+        List<VerifiedLocation> result = resolver.resolveForResponse(
+            "Help me with my new task",
+            "Your assignment is bloodvelds in the Slayer Tower.",
+            Collections.emptyList());
+        assertEquals(1, result.size());
+        assertEquals("slayer-tower", result.get(0).getId());
     }
 
     @Test

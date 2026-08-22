@@ -4,6 +4,8 @@ import java.awt.image.BufferedImage;
 import java.util.HashMap;
 import java.util.Map;
 import net.runelite.api.Client;
+import net.runelite.api.Player;
+import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.events.PluginMessage;
@@ -54,14 +56,17 @@ public final class MapMarkerController
         route(location.getWorldPoint());
     }
 
-    private void route(net.runelite.api.coords.WorldPoint target)
+    private void route(WorldPoint target)
     {
         removeGuideMarker();
         shortestPathRouteActive = true;
         clientThread.invokeLater(() ->
         {
+            Player player = client.getLocalPlayer();
+            WorldPoint start = player == null ? null :
+                WorldPoint.fromLocalInstance(client, player.getLocalLocation());
             eventBus.post(new PluginMessage("shortestpath", "path",
-                shortestPathPayload(target)));
+                shortestPathPayload(target, start)));
             client.getWorldMap().setWorldMapPositionTarget(target);
         });
     }
@@ -92,9 +97,18 @@ public final class MapMarkerController
             client.getWorldMap().setWorldMapPositionTarget(location.getWorldPoint()));
     }
 
-    static Map<String, Object> shortestPathPayload(net.runelite.api.coords.WorldPoint target)
+    static Map<String, Object> shortestPathPayload(WorldPoint target)
+    {
+        return shortestPathPayload(target, null);
+    }
+
+    static Map<String, Object> shortestPathPayload(WorldPoint target, WorldPoint start)
     {
         Map<String, Object> data = new HashMap<>();
+        if (start != null)
+        {
+            data.put("start", start);
+        }
         data.put("target", target);
         Map<String, Object> config = new HashMap<>();
         config.put("postTransports", true);

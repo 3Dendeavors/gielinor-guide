@@ -17,6 +17,9 @@ public class SlayerTaskIntentResolverTest
         assertTrue(resolver.supports("help me finish my slayer task", Collections.emptyList()));
         assertTrue(resolver.supports("whats the safest way to do this slayer assignment", Collections.emptyList()));
         assertTrue(resolver.supports("where are the monsters for my current task", Collections.emptyList()));
+        assertTrue(resolver.supports("help me with my new task", Collections.emptyList()));
+        assertTrue(resolver.supports("I just got a new assignment", Collections.emptyList()));
+        assertTrue(resolver.supports("help with the task I just got", Collections.emptyList()));
         assertTrue(resolver.supports(
             "how do i get to bloodvelds for my slayer task", Collections.emptyList()));
         assertFalse(resolver.supports("what is the fastest way to train slayer", Collections.emptyList()));
@@ -25,6 +28,8 @@ public class SlayerTaskIntentResolverTest
         assertFalse(resolver.supports("what's the best slayer master for me?",
             Collections.emptyList()));
         assertFalse(resolver.supports("help me get my slayer helmet",
+            Collections.emptyList()));
+        assertFalse(resolver.supports("which quest task should I do next?",
             Collections.emptyList()));
     }
 
